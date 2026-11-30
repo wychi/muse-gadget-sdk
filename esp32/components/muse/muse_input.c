@@ -1017,8 +1017,9 @@ static bool update_power(void)
  * Low power for WIFI_NAP_MS: Wi-Fi off, since keeping it associated costs
  * more than the rest of the chip. It rejoins when the screen wakes or USB
  * power arrives; meanwhile nothing reaches the device over the network.
- * Not while a voice note recorded offline waits to go (for a while). Returns
- * true while napping.
+ * Not while a voice note recorded offline waits to go (for a while), and
+ * not while a sent note's reply window is open (Dad Chat: 30 minutes).
+ * Returns true while napping.
  */
 static bool update_wifi_nap(TickType_t now, bool paused)
 {
@@ -1032,6 +1033,7 @@ static bool update_wifi_nap(TickType_t now, bool paused)
         muse_state_set_as_if_battery(false);
     }
     bool nap = paused && !muse_voice_notes_waiting()
+               && !muse_voice_reply_window_open()
                && (s_nap_now || (s_cpu_low && now - low_since >= pdMS_TO_TICKS(WIFI_NAP_MS)));
     if (nap != napping) {
         napping = nap;

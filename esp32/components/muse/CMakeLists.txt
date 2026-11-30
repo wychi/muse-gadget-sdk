@@ -60,7 +60,8 @@ if(CONFIG_MUSE_ENABLED)
     list(APPEND srcs
         "muse_link.c"
         "muse_ble.c"
-        "muse_ble_gate.c")
+        "muse_ble_gate.c"
+        "walkie_probe.c")
     if(CONFIG_MUSE_UI_THEME)
         list(APPEND srcs "muse_theme.c" "muse_theme_policy.c" "muse_theme_lvgl.c")
     endif()

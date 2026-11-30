@@ -58,6 +58,9 @@ static const char *TAG = "muse_pmu";
  * wedged. A talk can run longer (MAX_SECS, muse_voice.c), so boards that talk
  * on PWR keep the hold from powering off while PWR is down
  * (muse_pmu_set_key_shutdown). */
+/* bits[3:2] = 11 -> 10 s, the longest OFFLEVEL the chip offers. The time
+ * alone does nothing: REG_PWROFF_EN bit1 below decides whether reaching it
+ * powers off, and muse_pmu_init() clears that bit. */
 #define PKEY_OFF_10S (3u << 2)
 #define PWROFF_KEY (1u << 1)
 /* REG10: "PWRON 16s to shut the PMIC". The datasheet has it off by default,
@@ -66,6 +69,9 @@ static const char *TAG = "muse_pmu";
  * there. */
 #define CFG_PWRON_16S (1u << 2)
 #define CFG_COMMANDS 0x03u
+
+/* REG_PWROFF_EN bit1: PWRON held past OFFLEVEL as a power-off source. */
+#define PWROFF_LONG_PRESS (1u << 1)
 
 static i2c_master_dev_handle_t s_dev;
 static bool s_16s_cleared;   /* REG10[2] was on, and the hold in progress cleared it */
@@ -128,6 +134,17 @@ esp_err_t muse_pmu_init(i2c_master_bus_handle_t bus, bool key_irqs)
     uint8_t v;
     ESP_RETURN_ON_ERROR(rd(REG_IRQ_LEVEL, &v), TAG, "AXP2101 not responding");
     ESP_RETURN_ON_ERROR(wr(REG_IRQ_LEVEL, (v & ~0x0C) | PKEY_OFF_10S), TAG, "set off time");
+
+    /* On the Waveshare 1.75C the PMU power key is the talk button, so the
+     * chip's long-press power-off cuts in mid-recording after OFFLEVEL
+     * (10 s at most) no matter what the firmware wants. Remove the long
+     * press as a power-off source: the key can then be held as long as a
+     * note takes. The trade-off is the hardware anti-wedge fallback -- a
+     * wedged unit now needs its battery unplugged to power-cycle.
+     * Deliberate power-off is unaffected: it goes through REG_COMMON_CFG
+     * (soft off). */
+    ESP_RETURN_ON_ERROR(rd(REG_PWROFF_EN, &v), TAG, "read pwroff enables");
+    ESP_RETURN_ON_ERROR(wr(REG_PWROFF_EN, v & ~PWROFF_LONG_PRESS), TAG, "disable long-press power-off");
 
     if (key_irqs) {
         ESP_RETURN_ON_ERROR(rd(REG_INTEN2, &v), TAG, "read inten2");

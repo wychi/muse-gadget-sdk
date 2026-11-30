@@ -300,6 +300,7 @@ struct turn_t {
     uint8_t *mp3;            /* MP3_BUF */
     size_t mp3_len;
     bool mp3_ended;
+    bool tts_legacy;         /* the current speech fetch is on the legacy path */
     mp3dec_t dec;
     resampler_t down;
     int kbps;
@@ -1349,17 +1350,12 @@ static bool send_note_part(bool last)
  */
 static bool open_note(void)
 {
-    char head[MUSE_NOTE_HEAD_MAX];   /* names the node (muse_chat_priv.h) */
-    size_t head_len = muse_note_head(head, sizeof(head), muse_chat_node_id());
-    if (!head_len) {
-        return false;
-    }
     s_turn.chat_id = open_stream(K_CHAT, "POST", "/chat/stream", "application/json", nullptr, nullptr, false);
     if (!s_turn.chat_id) {
         return false;
     }
-    s_turn.body_sent = head_len;
-    if (!send_body(s_turn.chat_id, reinterpret_cast<const uint8_t *>(head), head_len, false)) {
+    s_turn.body_sent = sizeof(MUSE_HATCH_NOTE_HEAD_VOICE) - 1;
+    if (!send_body(s_turn.chat_id, reinterpret_cast<const uint8_t *>(MUSE_HATCH_NOTE_HEAD_VOICE), sizeof(MUSE_HATCH_NOTE_HEAD_VOICE) - 1, false)) {
         return false;
     }
     muse_hatch_wav_header(s_turn.note, MIC_RATE);
@@ -1523,7 +1519,7 @@ static void post_chat(const char *text)
     }
     ESP_LOGI(TAG, "heard: \"%s\"", text);
     emit(MUSE_HATCH_EV_HEARD, text);
-    send_chat(text, "text", true);
+    send_chat(text, "voice", true);
 }
 
 /* A typed turn: the text goes straight to the chat. */
@@ -2265,6 +2261,45 @@ static void on_chat_ack(stream_t *s)
 
 /* ---- Turn: speech ---- */
 
+/*
+ * Opens the speech stream for message i: the VM's TTS for that finished
+ * reply, the endpoint the host client uses (stream_tts in link_client.py).
+ * The reply has to be a voice-modality one for the VM to serve it, which is
+ * what the note head and post_chat now ask for. With legacy set, the
+ * pre-/api path is tried instead, as the host client falls back on a 404.
+ * Received chunks land in tts_data() via stream_data(). False when the
+ * stream couldn't be opened at all.
+ */
+static bool open_tts_stream(int i, bool legacy)
+{
+    const msg_t &m = s_turn.msgs[i];
+    /* Percent-escape the id: RFC 3986 unreserved plus the host client's
+     * extra safe set ("-_.!~*'()" on top of the alphanumerics quote() keeps). */
+    char esc[sizeof(m.id) * 3];
+    size_t o = 0;
+    for (const char *p = m.id; *p && o + 4 < sizeof(esc); p++) {
+        unsigned char c = (unsigned char)*p;
+        if (isalnum(c) || strchr("-_.!~*'()", c)) {
+            esc[o++] = (char)c;
+        } else {
+            o += snprintf(esc + o, sizeof(esc) - o, "%%%02X", c);
+        }
+    }
+    esc[o] = '\0';
+    char path[352];
+    snprintf(path, sizeof(path), "%s?message_id=%s",
+             legacy ? "/voice/tts-stream" : "/api/voice/tts-stream", esc);
+    int64_t id = open_stream(K_TTS, "GET", path, nullptr, "audio/mpeg", nullptr, true);
+    if (!id) {
+        return false;
+    }
+    stream_t *s = find_stream(id);
+    if (s) {
+        s->msg = i;
+    }
+    return true;
+}
+
 static void start_tts(void)
 {
     if (s_turn.tts_msg >= 0) {
@@ -2275,21 +2310,6 @@ static void start_tts(void)
         if (m.tts != TTS_QUEUED) {
             continue;
         }
-        /*
-         * Replies are text, shown at reading pace: silence in place of speech
-         * paces the captions and ends the turn. To speak them instead, send
-         * the message's text (s_turn.texts + i * TEXT_MAX, if texts was
-         * allocated; up to TEXT_MAX - 1 bytes) to a TTS API of your choice and
-         * play the MP3 it returns. In place of the silence below: keep
-         * m.tts = TTS_ACTIVE and s_turn.tts_msg = i, set s_turn.silent = false,
-         * m.pcm_start = s_turn.pcm_out, m.pcm_frames = 0, s_turn.mp3_len = 0,
-         * s_turn.mp3_ended = false, s_turn.kbps = 0, s_turn.down_rate = 0 and
-         * mp3dec_init(&s_turn.dec). Then, on this task, pass the MP3 to
-         * tts_data() as it arrives (it buffers up to MP3_BUF and drops the
-         * rest, so hold off while it's full) and set s_turn.mp3_ended at the
-         * end. decode() plays it at the speaker's volume, captions following,
-         * and finishes the message once it's drained.
-         */
         m.pcm_start = s_turn.pcm_out;
         /* Paced to the text kept: a reply longer than CAPTION_TEXT shows what
          * was kept at reading pace, not stretched over the whole reply's time
@@ -2298,9 +2318,32 @@ static void start_tts(void)
         m.pcm_frames = (uint32_t)(shown * MIC_RATE / TEXT_CHARS_PER_S);
         m.tts = TTS_ACTIVE;
         s_turn.tts_msg = i;
+        show_reply_start(m);
+        if (muse_settings_speaker_on() && open_tts_stream(i, false)) {
+            /*
+             * Speak it: the MP3 arrives on this task into tts_data() and
+             * decode() plays it from the first frames, captions following.
+             * tts_end() deals with the stream ending, cleanly or not.
+             */
+            m.pcm_frames = 0;
+            s_turn.silent = false;
+            s_turn.mp3_len = 0;
+            s_turn.mp3_ended = false;
+            s_turn.kbps = 0;
+            s_turn.down_rate = 0;
+            s_turn.tts_legacy = false;
+            mp3dec_init(&s_turn.dec);
+            ESP_LOGI(TAG, "fetching speech for message %s", m.id);
+            return;
+        }
+        /*
+         * Speaker off, or the stream wouldn't open: show the message at
+         * reading pace instead — silence in place of speech paces the
+         * captions and ends the turn, as before.
+         */
+        m.pcm_frames = (uint32_t)(shown * MIC_RATE / TEXT_CHARS_PER_S);
         s_turn.silent = true;
         ESP_LOGI(TAG, "showing message %s (%u chars)", m.id, (unsigned)m.len);
-        show_reply_start(m);
         return;
     }
 }
@@ -2319,15 +2362,34 @@ static void tts_data(const uint8_t *data, size_t len)
 static void tts_end(stream_t *s, bool ok)
 {
     int i = s->msg;
+    int status = s->status;
     close_stream(s);
     if (i < 0 || i != s_turn.tts_msg) {
         return;
     }
     if (ok) {
         s_turn.mp3_ended = true;   /* decode() drains the rest, then finishes */
+        return;
+    }
+    msg_t &m = s_turn.msgs[i];
+    /* The status tells "the VM doesn't serve speech" (404) from a stream
+     * that died under us (a reset, status 0 or 200). Either way the turn
+     * carries on: speech is an addition to the captions, never a gate. */
+    ESP_LOGW(TAG, "speech for message %s failed (HTTP %d)", m.id, status);
+    bool heard = s_turn.mp3_len > 0 || s_turn.pcm_out > m.pcm_start;
+    if (!heard && status == 404 && !s_turn.tts_legacy) {
+        /* The host client falls back to the legacy path on a 404; so do we. */
+        s_turn.tts_legacy = true;
+        if (open_tts_stream(i, true)) {
+            return;
+        }
+    }
+    if (heard) {
+        s_turn.mp3_ended = true;   /* play what arrived, then finish */
     } else {
-        s_turn.msgs[i].tts = TTS_FINISHED;
-        s_turn.tts_msg = -1;
+        /* Nothing to play: show the message at reading pace instead. */
+        m.pcm_frames = (uint32_t)(m.len * MIC_RATE / TEXT_CHARS_PER_S);
+        s_turn.silent = true;
     }
 }
 
@@ -3283,12 +3345,16 @@ extern "C" size_t muse_hatch_turn_read(int16_t *pcm, size_t frames, int wait_ms)
     return xStreamBufferReceive(s_out, pcm, frames * sizeof(int16_t), pdMS_TO_TICKS(wait_ms)) / sizeof(int16_t);
 }
 
-/* Bench test: decodes the embedded test_reply.mp3 exactly as a reply is decoded. */
-static size_t mp3_selftest(int16_t **pcm_out)
+/*
+ * Decodes an MP3 in memory to 16 kHz mono, exactly as a reply is decoded:
+ * stereo is mixed down and the stream resampled to MIC_RATE. The output
+ * buffer grows as needed, up to MP3_DECODE_MAX_S of audio; past that the
+ * clip is truncated.
+ */
+#define MP3_DECODE_MAX_S 120
+
+static size_t mp3_decode(const uint8_t *mp3, size_t len, int16_t **pcm_out)
 {
-    extern const uint8_t mp3_start[] asm("_binary_test_reply_mp3_start");
-    extern const uint8_t mp3_end[] asm("_binary_test_reply_mp3_end");
-    size_t len = mp3_end - mp3_start;
     mp3dec_t *dec = (mp3dec_t *)psram_alloc(sizeof(mp3dec_t));
     int16_t *pcm = (int16_t *)psram_alloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(int16_t));
     size_t cap = MIC_RATE * 10;
@@ -3306,7 +3372,7 @@ static size_t mp3_selftest(int16_t **pcm_out)
     int64_t t0 = now_us();
     while (off < len) {
         mp3dec_frame_info_t info;
-        int samples = mp3dec_decode_frame(dec, mp3_start + off, len - off, pcm, &info);
+        int samples = mp3dec_decode_frame(dec, mp3 + off, len - off, pcm, &info);
         if (!info.frame_bytes) {
             break;
         }
@@ -3325,11 +3391,24 @@ static size_t mp3_selftest(int16_t **pcm_out)
             resampler_init(&rs, info.hz, MIC_RATE);
         }
         if (n + (size_t)samples * MIC_RATE / rate + 2 > cap) {
-            break;
+            if (cap >= (size_t)MIC_RATE * MP3_DECODE_MAX_S) {
+                break;   /* past the cap: truncate */
+            }
+            size_t want = cap * 2;
+            if (want > (size_t)MIC_RATE * MP3_DECODE_MAX_S) {
+                want = (size_t)MIC_RATE * MP3_DECODE_MAX_S;
+            }
+            int16_t *grown = (int16_t *)heap_caps_realloc(
+                out, want * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (!grown) {
+                break;
+            }
+            out = grown;
+            cap = want;
         }
         n += resample(&rs, pcm, samples, out + n);
     }
-    ESP_LOGI(TAG, "mp3 selftest: %u bytes, %d frames at %d Hz -> %u samples (%.2f s) in %lld ms",
+    ESP_LOGI(TAG, "mp3 decode: %u bytes, %d frames at %d Hz -> %u samples (%.2f s) in %lld ms",
              (unsigned)len, frames, rate, (unsigned)n, n / (double)MIC_RATE, (now_us() - t0) / 1000);
     free(dec);
     free(pcm);
@@ -3337,29 +3416,44 @@ static size_t mp3_selftest(int16_t **pcm_out)
     return n;
 }
 
-struct selftest_t {
+struct decode_req_t {
     TaskHandle_t caller;
+    const uint8_t *mp3;
+    size_t len;
     int16_t *pcm;
     size_t n;
 };
 
 /* minimp3 wants ~16 KB of stack, more than the voice task has. */
-extern "C" size_t muse_hatch_mp3_selftest(int16_t **pcm_out)
+static size_t mp3_decode_on_task(const uint8_t *mp3, size_t len, int16_t **pcm_out)
 {
-    selftest_t st = { xTaskGetCurrentTaskHandle(), nullptr, 0 };
+    decode_req_t req = { xTaskGetCurrentTaskHandle(), mp3, len, nullptr, 0 };
     auto body = [](void *arg) {
-        auto *st = (selftest_t *)arg;
-        st->n = mp3_selftest(&st->pcm);
-        xTaskNotifyGive(st->caller);
+        auto *req = (decode_req_t *)arg;
+        req->n = mp3_decode(req->mp3, req->len, &req->pcm);
+        xTaskNotifyGive(req->caller);
         vTaskSuspend(NULL);   /* the caller deletes it, which frees the PSRAM stack */
     };
     TaskHandle_t task;
-    if (xTaskCreatePinnedToCoreWithCaps(body, "mp3_selftest", 32 * 1024, &st, 5, &task, 0,
+    if (xTaskCreatePinnedToCoreWithCaps(body, "mp3_decode", 32 * 1024, &req, 5, &task, 0,
                                         MALLOC_CAP_SPIRAM) != pdPASS) {
         return 0;
     }
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     vTaskDeleteWithCaps(task);
-    *pcm_out = st.pcm;
-    return st.n;
+    *pcm_out = req.pcm;
+    return req.n;
+}
+
+/* Bench test: decodes the embedded test_reply.mp3 exactly as a reply is decoded. */
+extern "C" size_t muse_hatch_mp3_selftest(int16_t **pcm_out)
+{
+    extern const uint8_t mp3_start[] asm("_binary_test_reply_mp3_start");
+    extern const uint8_t mp3_end[] asm("_binary_test_reply_mp3_end");
+    return mp3_decode_on_task(mp3_start, (size_t)(mp3_end - mp3_start), pcm_out);
+}
+
+extern "C" size_t muse_hatch_mp3_decode(const uint8_t *mp3, size_t len, int16_t **pcm_out)
+{
+    return mp3_decode_on_task(mp3, len, pcm_out);
 }

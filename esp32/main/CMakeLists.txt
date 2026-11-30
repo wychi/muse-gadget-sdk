@@ -33,6 +33,7 @@ set(GADGET_SRCS
     "diagnostic_log.c"
     "link_events.c"
     "link_probe.c"
+    "boot_diary.c"
     "stack_monitor.c"
     "bug_report.c"
     "ota.c"
@@ -148,7 +149,7 @@ else()
 endif()
 
 if(CONFIG_MUSE_ENABLED)
-    list(APPEND GADGET_SRCS "muse_glue.c")
+    list(APPEND GADGET_SRCS "muse_glue.c" "audio_fetch.c")
 endif()
 
 if(CONFIG_HOMEHUB_ERROR_REPORT)

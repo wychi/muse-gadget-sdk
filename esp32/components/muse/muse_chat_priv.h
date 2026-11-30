@@ -122,6 +122,14 @@ static inline size_t muse_chat_node_field(char *out, size_t cap, const char *nod
     "\"message\":\"\",\"output_modality\":\"text\",\"device\":\"" MUSE_CHAT_SPOKEN_DEVICE "\"," \
     "\"items\":[{\"type\":\"file\"," \
     "\"mime_type\":\"audio/wav\",\"filename\":\"voice_note.wav\",\"data_base64\":\""
+/*
+ * The chat session sends this head instead: a voice-modality reply is what
+ * the VM serves speech for on the TTS stream (see start_tts). The link
+ * session, which has no speech playback, keeps the text head above.
+ */
+#define MUSE_HATCH_NOTE_HEAD_VOICE \
+    "{\"message\":\"\",\"output_modality\":\"voice\",\"items\":[{\"type\":\"file\"," \
+    "\"mime_type\":\"audio/wav\",\"filename\":\"voice_note.wav\",\"data_base64\":\""
 #define MUSE_HATCH_NOTE_TAIL "\"}]}"
 #define MUSE_NOTE_HEAD_MAX (1 + 16 + MUSE_CHAT_NODE_MAX + sizeof(MUSE_NOTE_FIELDS))
 

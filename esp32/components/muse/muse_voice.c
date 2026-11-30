@@ -244,7 +244,7 @@ const char *muse_voice_where(uint32_t *ms)
     return at;
 }
 
-#define MAX_SECS 15
+#define MAX_SECS 60   /* 60 s notes (Dad Chat): upstream 15 s would truncate them; s_rec is PSRAM */
 #define TAIL_FRAMES (MUSE_AUDIO_RATE * 12 / 100)   /* capture lag + poll interval, stops before the release click */
 /* A press's capture for a musegadgets client
  * goes on ~200 ms after the release (button_up), then its last frame, then
@@ -311,6 +311,7 @@ _Static_assert(PRE_CHUNKS * MUSE_AUDIO_CHUNK * 1000 / MUSE_AUDIO_RATE >= HOLD_MS
 #define REPLY_COMPLETE_HOLD_MS 300              /* a finished reply's full ring stays up this long */
 #define REPLY_COMPLETE_POLL_MS 10
 #define REPLY_AUDIO_GAP_US 200000   /* tolerate brief decoder/network gaps and the speaker's DMA tail */
+#define REPLY_WINDOW_US (30LL * 60 * 1000000)   /* a sent note's reply window (Dad Chat) */
 
 static QueueHandle_t s_queue;
 static uint32_t s_press_input_epoch;
@@ -441,6 +442,14 @@ const char *muse_voice_call_hint(void)
 }
 
 /*
+ * One pushed clip waiting to play (audio.play_file): decoded 16 kHz mono
+ * PCM the voice task owns once muse_voice_request_mp3_play takes it. The
+ * pointer is the flag: it is set last, cleared before playback starts.
+ */
+static int16_t *volatile s_clip_pcm;
+static size_t s_clip_frames;
+
+/*
  * Pre-roll: while idle the mic keeps running into this ring, so a recording
  * can start a little before the press. People start talking as they press,
  * and the power key reports the press late.
@@ -489,6 +498,11 @@ typedef struct {
 
 static int s_held_count;
 static volatile bool s_waiting;        /* muse_voice_notes_waiting() */
+/* Dad Chat: a reply is expected for a while after a voice note goes out.
+ * The Wi-Fi nap waits out this window so a pushed reply can arrive while
+ * the kid is still waiting. A timestamp, so it can only ever delay the
+ * nap, never block it. */
+static int64_t s_reply_window_until_us;
 #if HOLD_NOTES
 static held_note_t s_held[HELD_MAX];   /* oldest first */
 static int64_t s_next_send_us;
@@ -1744,6 +1758,7 @@ static bool send_held(bool quiet)
     }
     const char *caption;
     if (delivered || interrupted) {
+        muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
         drop_oldest();
         s_next_send_us = 0;   /* the next one right away */
         s_send_backoff_us = RETRY_MIN_US;
@@ -1824,6 +1839,7 @@ static bool finish_note(void)
             }
         }
         if (fed) {
+            muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
             interrupted = hatch_reply(&delivered, "Sending voice note");
         }
         if (delivered || interrupted || hands_free_off()) {
@@ -2592,9 +2608,10 @@ static void voice_task(void *arg)
             /* A client's playback keeps the codecs on, asleep or not, and so
              * does the wake word opt-in. Not muse_wakeword_listening(): it
              * reads false while resting, and briefly after a reply until the
-             * wake task applies playback off. */
-            bool rest = asleep && battery && !s_chirp && !s_mp3test && !s_loopback && !client_playing() &&
-                        !muse_wakeword_enabled();
+             * wake task applies playback off. A pushed clip waiting to play
+             * (audio.play_file) does the same. */
+            bool rest = asleep && battery && !s_chirp && !s_mp3test && !s_loopback && !s_clip_pcm &&
+                        !client_playing() && !muse_wakeword_enabled();
 #if HOLD_NOTES
             /* A press goes first: send_held() leaves it queued and returns
              * without backing off, so retrying before it's read would spin. */
@@ -2645,6 +2662,17 @@ static void voice_task(void *arg)
                 }
                 free(pcm);
                 muse_wakeword_set_playback(false);
+                pre_reset();
+            }
+            if (s_clip_pcm) {
+                int16_t *pcm = s_clip_pcm;
+                size_t n = s_clip_frames;
+                s_clip_pcm = NULL;
+                s_clip_frames = 0;
+                for (size_t i = 0; i < n; i += MUSE_AUDIO_CHUNK) {
+                    muse_audio_write(pcm + i, n - i < MUSE_AUDIO_CHUNK ? n - i : MUSE_AUDIO_CHUNK);
+                }
+                free(pcm);
                 pre_reset();
             }
             if (s_loopback) {
@@ -2997,6 +3025,17 @@ void muse_voice_request_mp3test(void)
     muse_state_nudge();
 }
 
+bool muse_voice_request_mp3_play(int16_t *pcm, size_t frames)
+{
+    if (!pcm || !frames || s_clip_pcm) {
+        return false;
+    }
+    s_clip_frames = frames;
+    s_clip_pcm = pcm;
+    muse_state_nudge();
+    return true;
+}
+
 bool muse_voice_resting(void)
 {
     return s_resting;
@@ -3015,3 +3054,13 @@ bool muse_voice_notes_waiting(void)
 #undef muse_state_wait_awake
 #undef muse_hatch_turn_audio_wait
 #undef muse_hatch_turn_read
+
+void muse_voice_note_sent(void)
+{
+    s_reply_window_until_us = esp_timer_get_time() + REPLY_WINDOW_US;
+}
+
+bool muse_voice_reply_window_open(void)
+{
+    return esp_timer_get_time() < s_reply_window_until_us;
+}
