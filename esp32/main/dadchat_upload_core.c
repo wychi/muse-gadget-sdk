@@ -14,6 +14,7 @@
 
 #include "dadchat_upload_core.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -51,7 +52,10 @@ void dadchat_upload_wav_header(uint8_t out[44], uint32_t frames)
 
 size_t dadchat_upload_path(char *out, size_t cap, const char *node, uint32_t seq, uint32_t rnd)
 {
-    int n = snprintf(out, cap, "%s/%s/note-%u-%08x.wav", DADCHAT_UPLOAD_DIR, node, seq, rnd);
+    /* uint32_t is unsigned long on this target, so %u/%x would trip
+     * -Werror=format: use the PRI macros. */
+    int n = snprintf(out, cap, "%s/%s/note-%" PRIu32 "-%08" PRIx32 ".wav",
+                     DADCHAT_UPLOAD_DIR, node, seq, rnd);
     if (n < 0 || (size_t)n >= cap) return 0;
     return (size_t)n;
 }
