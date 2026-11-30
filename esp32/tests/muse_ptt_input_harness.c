@@ -48,6 +48,10 @@ void muse_state_set_own_turn(bool v) { own_turn=v; }
 bool muse_state_own_turn(void) { return own_turn; }
 static bool reply_hold;   /* A client's stream_audio reaching the speaker, or subtitles' band on screen */
 bool muse_voice_reply_holds_panel(void) { return reply_hold; }
+/* Dad Chat reply window: the input harness links muse_input.c but not
+ * muse_voice.c, so the real muse_voice_reply_window_open() is absent.
+ * No voice stack runs here, so no reply window can be open. */
+bool muse_voice_reply_window_open(void) { return false; }
 void muse_state_set_caption(const char *fmt,...) {
     va_list ap; va_start(ap,fmt); vsnprintf(caption,sizeof(caption),fmt,ap); va_end(ap);
 }

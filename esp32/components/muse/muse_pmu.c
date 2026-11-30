@@ -143,8 +143,20 @@ esp_err_t muse_pmu_init(i2c_master_bus_handle_t bus, bool key_irqs)
      * wedged unit now needs its battery unplugged to power-cycle.
      * Deliberate power-off is unaffected: it goes through REG_COMMON_CFG
      * (soft off). */
-    ESP_RETURN_ON_ERROR(rd(REG_PWROFF_EN, &v), TAG, "read pwroff enables");
-    ESP_RETURN_ON_ERROR(wr(REG_PWROFF_EN, v & ~PWROFF_LONG_PRESS), TAG, "disable long-press power-off");
+    /* Best-effort: a PMU that won't take REG22 still comes up (keys,
+     * battery, rails); the failure is logged and the board's own turn-on
+     * reports it. The long-press power-off then stays on (the old
+     * behaviour), it just can't be held past the hold-off. */
+    uint8_t pwroff = 0;
+    if (rd(REG_PWROFF_EN, &pwroff) != ESP_OK) {
+        ESP_LOGW(TAG, "could not read pwroff enables; long-press power-off stays");
+    } else if (pwroff & PWROFF_LONG_PRESS) {
+        /* Only write when the long-press bit is actually set: a redundant
+         * write would touch a register init is supposed to leave alone. */
+        if (wr(REG_PWROFF_EN, pwroff & ~PWROFF_LONG_PRESS) != ESP_OK) {
+            ESP_LOGW(TAG, "could not disable long-press power-off");
+        }
+    }
 
     if (key_irqs) {
         ESP_RETURN_ON_ERROR(rd(REG_INTEN2, &v), TAG, "read inten2");

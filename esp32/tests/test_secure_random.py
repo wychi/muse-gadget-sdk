@@ -66,6 +66,8 @@ NOT_SECURITY = {
     "main/avatar_sync.c": "the avatar fetch's retry jitter: timing only",
     "main/vm_api.c": "the token and VM list retries' jitter: timing only",
     "components/muse/muse_settings_ui.c": "the WG1200 weather card's art style, picked for the prompt: no secret",
+    "main/dadchat_upload.c":
+        "the upload filename's random suffix: uniqueness only, not a secret; the file travels inside the Noise session",
 }
 
 # Files that hold security draws: none of them may call the RNG directly.
