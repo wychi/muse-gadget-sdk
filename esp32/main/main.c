@@ -29,6 +29,7 @@
 #include "esp_heap_caps_init.h"
 #include "esp_psram.h"
 #endif
+#include "boot_diary.h"
 #include "diagnostic_log.h"
 #if CONFIG_HOMEHUB_ERROR_REPORT
 #include "error_report.h"
@@ -107,6 +108,13 @@ void app_main(void) {
      * UI/voice/radio/credential or reconnect initialization may run. */
     muse_power_test_run();
     return;
+#endif
+#if CONFIG_HOMEHUB_BOOT_DIARY
+    // First, so the diary holds this boot's lines from the very start
+    // and the support log chains onto its sink.
+    if (!boot_diary_init()) {
+        ESP_LOGW("link.main", "boot diary capture disabled");
+    }
 #endif
 #if CONFIG_HOMEHUB_SUPPORT_BUG_REPORT
     if (!diagnostic_log_init()) {
