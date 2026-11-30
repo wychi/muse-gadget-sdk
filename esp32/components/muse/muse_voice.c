@@ -1707,6 +1707,10 @@ static bool send_held(bool asleep)
         return false;
     }
     ESP_LOGI(TAG, "saved note sent");
+    /* The audio reached the VM: dad gets the raw voice too. Takes
+     * h->pcm; drop_oldest below is then a no-op for the buffer. */
+    dadchat_upload_submit(h->pcm, h->frames);
+    h->pcm = NULL;
     drop_oldest();
     s_next_send_us = 0;   /* the next one right away */
     if (asleep || landed == MUSE_HATCH_EV_DONE) {
@@ -1759,6 +1763,10 @@ static bool send_held(bool quiet)
     const char *caption;
     if (delivered || interrupted) {
         muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
+        /* The audio went up: dad gets the raw voice too. Takes h->pcm;
+         * drop_oldest below is then a no-op for the buffer. */
+        dadchat_upload_submit(h->pcm, h->frames);
+        h->pcm = NULL;
         drop_oldest();
         s_next_send_us = 0;   /* the next one right away */
         s_send_backoff_us = RETRY_MIN_US;
@@ -1843,6 +1851,13 @@ static bool finish_note(void)
             interrupted = hatch_reply(&delivered, "Sending voice note");
         }
         if (delivered || interrupted || hands_free_off()) {
+            if (fed) {
+                /* The audio went up: dad gets the raw voice too
+                 * (main/dadchat_upload.c). Takes s_rec; drop_rec below
+                 * is then a no-op. */
+                dadchat_upload_submit(s_rec, s_rec_n);
+                s_rec = NULL;
+            }
             drop_rec();   /* a hands-free note whose listening was turned off is never kept */
             return interrupted;
         }

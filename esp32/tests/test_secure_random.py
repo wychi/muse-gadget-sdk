@@ -61,6 +61,8 @@ NOT_SECURITY = {
     "components/muse_apps/muse_apps_vm.c": "an app request's x-request-id: a name, sent inside the Noise session",
     "components_mosaico/muse_mosaico_iris/muse_ptest_iris.c": "the power test's boot id: no secret, no network",
     "main/avatar_sync.c": "the avatar fetch's retry jitter: timing only",
+    "main/dadchat_upload.c":
+        "the upload filename's random suffix: uniqueness only, not a secret; the file travels inside the Noise session",
 }
 
 # Files that hold security draws: none of them may call the RNG directly.

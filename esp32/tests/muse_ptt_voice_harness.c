@@ -65,6 +65,20 @@ bool muse_wakeword_take_backlog(const int16_t *chunks[], size_t max, size_t *cou
 void muse_wakeword_status(muse_wakeword_status_t *out) { *out = (muse_wakeword_status_t){ .runner = "fake" }; }
 #endif
 
+/* Dad Chat voice-note upload (main/dadchat_upload.c): the harness has no
+ * VM session, so the upload is a no-op here — but the call must exist so
+ * muse_voice.c links. Takes ownership like the real one (frees the
+ * recording); the count lets a scenario assert a delivered note was
+ * offered for upload. */
+static int dadchat_upload_calls;
+static size_t dadchat_upload_frames;
+void dadchat_upload_submit(int16_t *pcm, size_t frames)
+{
+    dadchat_upload_calls++;
+    dadchat_upload_frames = frames;
+    free(pcm);
+}
+
 void muse_f2_arm(int restart_s) { (void)restart_s; }
 void muse_f2_print_result(void) {}
 struct test_queue { muse_input_event_t items[64]; int n; } queue;
@@ -402,7 +416,11 @@ static int synthetic_up_frame;   /* 192: the hands-free release after a barge-in
 esp_err_t muse_audio_read(int16_t *p,size_t n) {
     int64_t before=clock_us;
     reply_tick();   /* the reply's 20 ms on the speaker, unless held */
-    ++frame; clock_us+=scenario==141?0:scenario==22?1000:20000; assert(frame<1200);
+    ++frame; clock_us+=scenario==141?0:scenario==22?1000:20000;
+    /* Runaway guard, scaled to the recorder cap: a full MAX_SECS note is
+     * MAX_FRAMES/MUSE_AUDIO_CHUNK reads (3000 at 60 s), plus slack for the
+     * pre-roll and tail. Upstream's 1200 assumed a 15 s cap. */
+    assert(frame < MAX_FRAMES / MUSE_AUDIO_CHUNK + 500);
     if (frame==1 && first_read_us) clock_us=before+first_read_us;
     if(scenario==141 && frame==2) push(MUSE_PTT_UP);
 #if CONFIG_MUSE_WAKEWORD_ENABLE
@@ -1016,7 +1034,7 @@ int main(int argc,char **argv) {
     }
     if(scenario==167) {
         /* Toggle builds: a wake word note still ends at its synthetic
-         * release, not at the 15 s cap waiting for a second press. */
+         * release, not at the recorder cap waiting for a second press. */
         assert(NOTE_TOGGLE);
         clock_us=1000000;
         muse_input_event_t e={.type=MUSE_PTT_DOWN,.synthetic=true,.epoch=muse_input_call_epoch(),.at_us=clock_us};
@@ -1081,13 +1099,13 @@ int main(int argc,char **argv) {
         /* CONFIG_MUSE_VOICE_NOTE_TOGGLE (#297), through the voice task: a press
          * starts a note, letting go doesn't stop it, the next press sends it.
          * Nothing goes to Muse before 500 ms of audio. 164: stopped at 800 ms;
-         * 165: stopped at 180 ms, too soon; 166: never stopped, the 15 s cap;
+         * 165: stopped at 180 ms, too soon; 166: never stopped, the recorder cap;
          * 185: a waking tap only wakes, the next press records 500 ms before
          * the note opens though it's let go at once; 186: that press stopped
          * at 200 ms. */
         assert(NOTE_TOGGLE);
         notes_mode=true; clock_us=1000000;
-        terminate_task=true; terminate_after=scenario==166 ? 1100 : 60;
+        terminate_task=true; terminate_after=scenario==166 ? MAX_FRAMES / MUSE_AUDIO_CHUNK + 100 : 60;
         post(MUSE_PTT_DOWN,scenario>=185);
         int outcome=setjmp(finish);
         if(!outcome) voice_task(NULL);
@@ -1117,7 +1135,7 @@ int main(int argc,char **argv) {
          * reads; on a low-memory board the pre-roll goes in bursts between
          * reads (no stall behind it), the reads queued behind it through the
          * ring's ADPCM, then direct PCM. 160: steady direct PCM after draining;
-         * 161: let go at once, the tail with backlog left; 162: the 15 s cap;
+         * 161: let go at once, the tail with backlog left; 162: the recorder cap;
          * 163: a read fails with backlog left (it's still sent, and the press
          * is a mic error, never a tap). *held: up to the release, never its tail. */
         clock_us=1000000;
@@ -1355,14 +1373,14 @@ int main(int argc,char **argv) {
 #endif
 #if CONFIG_MUSE_GADGET_BLE_AUDIO
     if (scenario==67 || scenario==68) {
-        /* A turn the device ends while the key is still held: the 15 s cap
+        /* A turn the device ends while the key is still held: the recorder cap
          * (67) or the client stopping the capture (68). button_up goes before
          * [stop_mic] (mgcommands: button up -> gesture, stop capture,
          * stop_mic), and the later release sends nothing more. */
         client_ready = true;
         route_policy = MG_POLICY_BLE_ONLY;
         if (scenario == 68) mg_audio_fail_at = 40;
-        frame = 0; terminate_after = scenario == 67 ? 900 : 120;
+        frame = 0; terminate_after = scenario == 67 ? MAX_FRAMES / MUSE_AUDIO_CHUNK + 100 : 120;
         terminate_task = true;
         post(MUSE_PTT_DOWN, false);
         if (!setjmp(finish)) voice_task(NULL);

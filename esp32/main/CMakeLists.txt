@@ -150,6 +150,10 @@ endif()
 
 if(CONFIG_MUSE_ENABLED)
     list(APPEND GADGET_SRCS "muse_glue.c" "audio_fetch.c")
+    # Dad Chat: the kid->dad voice-note file upload (POST /fs/upload).
+    # MUSE_ENABLED selects HOMEHUB_DAEMON_REQUESTS, so noise_ctrl_req_*
+    # is available wherever this builds.
+    list(APPEND GADGET_SRCS "dadchat_upload.c" "dadchat_upload_core.c")
 endif()
 
 if(CONFIG_HOMEHUB_ERROR_REPORT)

@@ -1519,7 +1519,7 @@ static void post_chat(const char *text)
     }
     ESP_LOGI(TAG, "heard: \"%s\"", text);
     emit(MUSE_HATCH_EV_HEARD, text);
-    send_chat(text, "voice", true);
+    send_chat(text, "text", true);
 }
 
 /* A typed turn: the text goes straight to the chat. */

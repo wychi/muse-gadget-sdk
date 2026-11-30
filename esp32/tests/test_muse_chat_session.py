@@ -82,6 +82,14 @@ static char done_text[EV_TEXT], console_type[32], console_fields[128];
 enum mark_t { M_TEXT, M_DONE, M_SENT };
 static void mark(mark_t) {}
 static int64_t now_us() { return clock_us; }
+/* start_tts (extracted from the real file) asks whether the speaker is on
+ * and opens a TTS stream. The harness has no speaker or TTS: speaker off
+ * takes the silent reading-pace path the tests assert. */
+bool muse_settings_speaker_on(void) { return false; }
+static bool open_tts_stream(int, bool) { return false; }
+/* start_tts references the MP3 decoder (speak path only; never taken here
+ * with the speaker off), but the harness links no minimp3 implementation. */
+void mp3dec_init(mp3dec_t *dec) { (void)dec; }
 static void emit(muse_hatch_ev_t type, const char *text) {
     if (s_turn.text) return;
     if (type == MUSE_HATCH_EV_REPLY) {
