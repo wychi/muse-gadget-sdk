@@ -89,6 +89,7 @@ void muse_voice_request_mp3test(void);
  */
 void muse_voice_assistant_state(uint8_t state);
 
+/*
  * Plays decoded 16 kHz mono PCM pushed by Muse (audio.play_file), once the
  * voice task is idle: a clip requested during a push-to-talk turn waits and
  * plays after the turn's reply. Takes ownership of pcm on success (the
@@ -134,3 +135,9 @@ uint32_t muse_voice_quiet_ms(void);
  * The Wi-Fi nap waits out this window (Dad Chat). */
 void muse_voice_note_sent(void);
 bool muse_voice_reply_window_open(void);
+/* Dad Chat: file a delivered note's raw voice on the VM (POST
+ * /fs/upload), so the backend can forward the kid's actual voice to
+ * the right Dad Chat side chat. Takes ownership of `pcm` (PSRAM) in
+ * all cases — frees it when the upload can't be queued. Implemented
+ * in main/dadchat_upload.c. */
+void dadchat_upload_submit(int16_t *pcm, size_t frames);

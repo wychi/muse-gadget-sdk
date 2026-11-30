@@ -1136,6 +1136,21 @@ static void fit_label(lv_obj_t *l, const char *text, int caps_top)
 }
 
 
+/* Dad Chat: the kid's name for this gadget, from its BLE name's tail —
+ * the same six hex digits as the node id (424B98 -> Youbang, 424280 ->
+ * Youshi). "" when this isn't one of the two kids' gadgets, so an
+ * unmapped board keeps the plain date line. */
+static const char *dadchat_display_name(const char *ble_name)
+{
+    if (!ble_name) return "";
+    size_t n = strlen(ble_name);
+    if (n < 6) return "";
+    const char *tail = ble_name + n - 6;
+    if (!strcmp(tail, "424B98") || !strcmp(tail, "424b98")) return "Youbang";
+    if (!strcmp(tail, "424280")) return "Youshi";
+    return "";
+}
+
 void muse_home_tick(const muse_home_state_t *st)
 {
     if (!s_root) {
@@ -1175,6 +1190,7 @@ void muse_home_tick(const muse_home_state_t *st)
     const char *line;
     uint32_t color = COLOR_DIM;
     char date[32] = "";
+    char named[48] = "";   /* "Youbang - Fri Dec 4": the kid's name on the date line */
     /* No SDK token keeps the Muse identity and
      * says so here until one is stored (the app can't finish setup without it). */
     bool no_sdk_token = !muse_link_sdk_token();
@@ -1198,6 +1214,14 @@ void muse_home_tick(const muse_home_state_t *st)
             if (dbl) memmove(dbl, dbl + 1, strlen(dbl));
         }
         line = date;
+        /* Dad Chat: the kid's name first on the date line, so the two
+         * gadgets tell apart at a glance; the date follows when the clock
+         * is set, and the name alone shows until then. */
+        const char *kid = dadchat_display_name(st->name);
+        if (kid[0]) {
+            snprintf(named, sizeof(named), "%s%s%s", kid, date[0] ? " - " : "", date);
+            line = named;
+        }
     }
     fit_label(s_line, line, s_line_caps_top);
     /* A style set invalidates the label even with the same value: only on a

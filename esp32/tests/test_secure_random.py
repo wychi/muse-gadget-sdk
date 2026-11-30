@@ -63,6 +63,8 @@ NOT_SECURITY = {
     "components_mosaico/muse_mosaico_iris/muse_ptest_iris.c": "the power test's boot id: no secret, no network",
     "main/avatar_sync.c": "the avatar fetch's retry jitter: timing only",
     "components/muse/muse_settings_ui.c": "the WG1200 weather card's art style, picked for the prompt: no secret",
+    "main/dadchat_upload.c":
+        "the upload filename's random suffix: uniqueness only, not a secret; the file travels inside the Noise session",
 }
 
 # Files that hold security draws: none of them may call the RNG directly.
