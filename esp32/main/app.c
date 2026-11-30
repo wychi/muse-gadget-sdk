@@ -80,6 +80,7 @@
 #include "noise_device_key_auth.h"
 #include "noise_device_key_time.h"
 #include "image_fetch.h"
+#include "audio_fetch.h"
 #include "noise_tunnel.h"
 #include "led_status.h"
 #include "session_image.h"
@@ -135,6 +136,9 @@
 #include "muse_wakeword_glue.h"
 #include "muse_settings.h"
 #include "muse_passcode.h"
+#include "muse_chat.h"
+#include "muse_state.h"
+#include "muse_voice.h"
 // Muse joins Wi-Fi from its own settings, before or without pairing.
 #define WIFI_WITHOUT_PAIRING 1
 #else
@@ -3330,6 +3334,150 @@ static cJSON *wakeword_disable_command(void) {
     return result;
 }
 #endif
+#if CONFIG_MUSE_ENABLED && CONFIG_MUSE_HATCH
+// ---- Pushed audio ------------------------------------------------------------
+
+typedef struct {
+    noise_ctrl_session_generation_t session_generation;
+    char request_id[64];
+    int64_t start_us;
+} audio_play_ctx_t;
+
+static void audio_play_send(audio_play_ctx_t *ctx, cJSON *result) {
+    noise_ctrl_send_command_result(ctx->session_generation, ctx->request_id, result);
+    free(ctx);
+}
+
+static void audio_play_fetched(const audio_fetch_result_t *r, uint8_t *mp3,
+                               size_t mp3_len, void *user) {
+    audio_play_ctx_t *ctx = (audio_play_ctx_t *)user;
+    if (!r->ok) {
+        audio_play_send(ctx, command_error(r->code, r->message));
+        return;
+    }
+    int16_t *pcm = NULL;
+    size_t frames = muse_hatch_mp3_decode(mp3, mp3_len, &pcm);
+    free(mp3);
+    if (!frames || !pcm) {
+        free(pcm);
+        audio_play_send(ctx, command_error("decode_failed", "not a playable MP3"));
+        return;
+    }
+    if (!muse_voice_request_mp3_play(pcm, frames)) {
+        free(pcm);
+        audio_play_send(ctx, command_error("busy", "another clip is already waiting to play"));
+        return;
+    }
+    cJSON *result = cJSON_CreateObject();
+    cJSON_AddBoolToObject(result, "ok", true);
+    cJSON *payload = cJSON_AddObjectToObject(result, "payload");
+    cJSON_AddNumberToObject(payload, "bytes", (double)r->bytes);
+    cJSON_AddNumberToObject(payload, "duration_ms", (double)(frames * 1000 / 16000));
+    cJSON_AddNumberToObject(payload, "ms",
+                            (double)((esp_timer_get_time() - ctx->start_us) / 1000));
+    audio_play_send(ctx, result);
+}
+
+static cJSON *audio_play_file_command(
+    cJSON *params, const char *request_id,
+    noise_ctrl_session_generation_t session_generation) {
+    cJSON *target = cJSON_GetObjectItem(params, "path");
+    if (!cJSON_IsString(target) || !target->valuestring || !target->valuestring[0]) {
+        return command_error("missing_param", "path is required");
+    }
+    if (strlen(target->valuestring) > 512) {
+        return command_error("invalid_params", "path is too long");
+    }
+    audio_play_ctx_t *ctx = calloc(1, sizeof(*ctx));
+    if (!ctx) return command_error("out_of_memory", "failed to allocate");
+    ctx->session_generation = session_generation;
+    strncpy(ctx->request_id, request_id, sizeof(ctx->request_id) - 1);
+    ctx->start_us = esp_timer_get_time();
+    const char *code, *message;
+    if (!audio_fetch_start_vm(target->valuestring, audio_play_fetched, ctx,
+                              &code, &message)) {
+        free(ctx);
+        return command_error(code, message);
+    }
+    cJSON *async = cJSON_CreateObject();
+    cJSON_AddBoolToObject(async, "_async", true);
+    return async;
+}
+
+// ---- Remote mascot mood ------------------------------------------------------
+
+/*
+ * display.set_mood: the backend shows what it is doing on the standby
+ * mascot (thinking while it works, say). A mood set this way is a hint
+ * layer under the device itself: a voice session drives the same mode and
+ * wins — its next transition simply overwrites the remote mood — and a
+ * non-idle remote mood lapses back to idle after 120 s unless set again,
+ * so the mascot can't be left "thinking" forever. The lapse only reverts
+ * when the mode showing is still exactly the one the backend set.
+ */
+#define MOOD_LAPSE_US (120 * 1000000LL)
+static muse_mode_t s_remote_mood = MUSE_MODE_COUNT;
+static esp_timer_handle_t s_mood_timer;
+
+static void mood_lapse_cb(void *arg)
+{
+    (void)arg;
+    if (s_remote_mood != MUSE_MODE_COUNT &&
+        muse_state_mode(NULL) == s_remote_mood) {
+        muse_state_set_mode(MUSE_MODE_IDLE);
+    }
+    s_remote_mood = MUSE_MODE_COUNT;
+}
+
+static cJSON *set_mood_command(cJSON *params)
+{
+    cJSON *mood = cJSON_GetObjectItem(params, "mood");
+    if (!cJSON_IsString(mood) || !mood->valuestring || !mood->valuestring[0]) {
+        return command_error("missing_param", "mood is required");
+    }
+    static const struct {
+        const char *name;
+        muse_mode_t mode;
+    } kMoods[] = {
+        { "idle", MUSE_MODE_IDLE },         { "listening", MUSE_MODE_LISTENING },
+        { "thinking", MUSE_MODE_THINKING }, { "speaking", MUSE_MODE_SPEAKING },
+        { "error", MUSE_MODE_ERROR },
+    };
+    muse_mode_t mode = MUSE_MODE_COUNT;
+    for (size_t i = 0; i < sizeof(kMoods) / sizeof(kMoods[0]); i++) {
+        if (strcmp(mood->valuestring, kMoods[i].name) == 0) {
+            mode = kMoods[i].mode;
+            break;
+        }
+    }
+    if (mode == MUSE_MODE_COUNT) {
+        return command_error("invalid_params",
+                             "mood must be one of idle, listening, thinking, speaking, error");
+    }
+    if (!s_mood_timer) {
+        const esp_timer_create_args_t args = { .callback = mood_lapse_cb,
+                                               .name = "mood_lapse" };
+        if (esp_timer_create(&args, &s_mood_timer) != ESP_OK) {
+            return command_error("internal", "failed to start the mood timer");
+        }
+    }
+    esp_timer_stop(s_mood_timer);
+    s_remote_mood = MUSE_MODE_COUNT;
+    muse_state_set_mode(mode);
+    if (mode != MUSE_MODE_IDLE) {
+        s_remote_mood = mode;
+        if (esp_timer_start_once(s_mood_timer, MOOD_LAPSE_US) != ESP_OK) {
+            s_remote_mood = MUSE_MODE_COUNT;
+            return command_error("internal", "failed to start the mood timer");
+        }
+    }
+    cJSON *result = cJSON_CreateObject();
+    cJSON_AddBoolToObject(result, "ok", true);
+    cJSON *payload = cJSON_AddObjectToObject(result, "payload");
+    cJSON_AddStringToObject(payload, "mood", mood->valuestring);
+    return result;
+}
+#endif
 
 // Runs on the session task (Wi-Fi's Noise session, or a BLE-only gadget's
 // device session, mg_vm), whose stack is in PSRAM with
@@ -3350,7 +3498,6 @@ static bool safe_mode_refuses(const char *command) {
     return true;
 }
 #endif
-
 static cJSON *on_ws_command(
     const char *command, cJSON *params, const char *request_id,
     noise_ctrl_session_generation_t session_generation) {
@@ -3445,6 +3592,14 @@ static cJSON *on_ws_command(
 #if CONFIG_MUSE_AVATAR_FACE
     if (strcmp(command, "face.set") == 0) {
         return mg_face_command(params, request_id, session_generation);
+    }
+#endif
+#if CONFIG_MUSE_ENABLED && CONFIG_MUSE_HATCH
+    if (strcmp(command, "audio.play_file") == 0) {
+        return audio_play_file_command(params, request_id, session_generation);
+    }
+    if (strcmp(command, "display.set_mood") == 0) {
+        return set_mood_command(params);
     }
 #endif
 #if CONFIG_MUSE_WATCHER_CAMERA || CONFIG_MUSE_P4_CSI_CAMERA || CONFIG_MUSE_MOSAICO_CAMERA

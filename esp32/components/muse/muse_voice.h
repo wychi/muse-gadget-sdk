@@ -89,6 +89,14 @@ void muse_voice_request_mp3test(void);
  */
 void muse_voice_assistant_state(uint8_t state);
 
+ * Plays decoded 16 kHz mono PCM pushed by Muse (audio.play_file), once the
+ * voice task is idle: a clip requested during a push-to-talk turn waits and
+ * plays after the turn's reply. Takes ownership of pcm on success (the
+ * voice task frees it after playing); on false — a clip is already
+ * waiting — the caller keeps it and frees it itself.
+ */
+bool muse_voice_request_mp3_play(int16_t *pcm, size_t frames);
+
 /* Asleep with nothing to play: codecs off, Wi-Fi dozing. */
 bool muse_voice_resting(void);
 
@@ -122,3 +130,7 @@ char muse_voice_task_state(void);
 /* Since the voice task's last sign of life (a place in its loop, a mic read,
  * a speaker write, a delay or a rest slice), in ms; 0 before it starts. */
 uint32_t muse_voice_quiet_ms(void);
+/* A voice note went out; a reply is expected for the next 30 minutes.
+ * The Wi-Fi nap waits out this window (Dad Chat). */
+void muse_voice_note_sent(void);
+bool muse_voice_reply_window_open(void);

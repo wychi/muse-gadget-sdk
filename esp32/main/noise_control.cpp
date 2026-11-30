@@ -19,6 +19,7 @@
 #if CONFIG_MUSE_WASM_APPS
 #include "muse_apps.h"
 #endif
+#include "boot_diary.h"
 #include "stack_monitor.h"
 #include "muse_wdt.h"
 #include "muse_stack.h"
@@ -2037,6 +2038,27 @@ static char *build_register_json(void) {
                 , nullptr, nullptr);
 #if CONFIG_HOMEHUB_TUNNEL && !CONFIG_MUSE_GADGET_BLE_STANDALONE
     // Offered only where app.c handles it: a BLE-only gadget has no network to scan.
+#if CONFIG_HOMEHUB_BOOT_DIARY
+    {
+        cJSON *bootlog_optional = cJSON_CreateObject();
+        cJSON *offset_param = cJSON_CreateObject();
+        cJSON_AddStringToObject(offset_param, "type", "number");
+        cJSON_AddStringToObject(offset_param, "description",
+                                "Byte offset to start reading from; 0 (the "
+                                "default) is the oldest byte held. Page with "
+                                "it against the result's `total`.");
+        cJSON_AddItemToObject(bootlog_optional, "offset", offset_param);
+        add_command(commands, "device.bootlog",
+                    "Read the boot diary: the firmware log mirrored into "
+                    "RTC memory, kept across reboots (only a full power "
+                    "loss erases it). Boots are delimited by "
+                    "\"=== boot #N reset=... ver=... ===\" markers, so "
+                    "the previous boot's last lines show where it "
+                    "stopped. Returns up to 2048 bytes from `offset`, "
+                    "plus `total` bytes held and `boots` recorded.",
+                    nullptr, bootlog_optional);
+    }
+#endif
     add_command(commands, "device.discover",
                 "Scan local network for devices (ARP, mDNS, SSDP, WSD, SNMP, NetBIOS, vendor)",
                 nullptr, nullptr);
@@ -2290,6 +2312,38 @@ static char *build_register_json(void) {
     muse_apps_advertise(commands);   // app.run and app.stop
 #endif
 
+#if CONFIG_MUSE_ENABLED && CONFIG_MUSE_HATCH
+    {
+        cJSON *audio_required = cJSON_CreateObject();
+        cJSON_AddItemToObject(audio_required, "path",
+                              string_param("Path of the MP3 file on this VM, relative, "
+                                           "as the VM's file API takes it, e.g. "
+                                           "workspace/reply.mp3."));
+        add_command(commands, "audio.play_file",
+                    "Play an MP3 file from this VM on the speaker. The audio "
+                    "twin of display.draw_file: the device reads the file "
+                    "over its connection to the VM, so the file need not be "
+                    "on the internet. Files up to 512 KB. Replies once the "
+                    "file is fetched and decoded and playback has been "
+                    "handed to the speaker; it then plays, after any "
+                    "push-to-talk reply already speaking.",
+                    audio_required, nullptr);
+        cJSON_AddNumberToObject(
+            cJSON_GetObjectItem(commands, "audio.play_file"), "timeout_ms", 60000);
+        cJSON *mood_required = cJSON_CreateObject();
+        cJSON_AddItemToObject(mood_required, "mood",
+                              string_param("The mood to show: idle, listening, "
+                                           "thinking, speaking or error."));
+        add_command(commands, "display.set_mood",
+                    "Set the standby mascot's mood: the face and glow it "
+                    "shows while it waits, so the user can see what Muse "
+                    "is doing (thinking while Muse works, say). A voice "
+                    "session on the device overrides it, and a non-idle "
+                    "mood lapses back to idle after 120 s unless set "
+                    "again. Returns the mood set.",
+                    mood_required, nullptr);
+    }
+#endif
 #if CONFIG_HOMEHUB_VOICE
     cJSON *volume_optional = cJSON_CreateObject();
     cJSON *volume_param = cJSON_CreateObject();
@@ -2449,8 +2503,6 @@ static void queue_result(noise_ctrl_session_generation_t session_generation,
 
 // ---- Inbound message dispatch -----------------------------------------------
 
-// Device-key state for device.health: how this session authenticated, the
-// clock attestation checks depend on, and the last device-auth failure.
 #if CONFIG_HOMEHUB_DEVICE_KEY_AUTH
 static void add_device_auth_health(cJSON *health, cJSON *warnings) {
     cJSON *auth = cJSON_AddObjectToObject(health, "device_auth");
@@ -2476,6 +2528,35 @@ static void add_device_auth_health(cJSON *health, cJSON *warnings) {
         cJSON_AddBoolToObject(auth, "attestation_skipped", true);
         cJSON_AddItemToArray(warnings, cJSON_CreateString("attestation_skipped"));
     }
+}
+#endif
+
+#if CONFIG_HOMEHUB_BOOT_DIARY
+static void send_device_bootlog(
+    noise_ctrl_session_generation_t session_generation,
+    const char *request_id, uint32_t offset) {
+    char *text = static_cast<char *>(malloc(2049));
+    if (!text) return;
+    boot_diary_read(offset, text, 2049);
+
+    cJSON *diary = cJSON_CreateObject();
+    cJSON_AddNumberToObject(diary, "boots", boot_diary_boots());
+    cJSON_AddNumberToObject(diary, "total", boot_diary_total());
+    cJSON_AddNumberToObject(diary, "offset", offset);
+    cJSON_AddStringToObject(diary, "text", text);
+    free(text);
+
+    char *payload = cJSON_PrintUnformatted(diary);
+    cJSON_Delete(diary);
+    if (!payload) return;
+
+    cJSON *result = cJSON_CreateObject();
+    cJSON_AddBoolToObject(result, "ok", true);
+    cJSON_AddStringToObject(result, "payload_json", payload);
+    free(payload);
+    queue_result(session_generation, request_id, result);
+}
+#endif
 }
 #endif
 
@@ -2715,6 +2796,17 @@ static void handle_invoke_request(
         send_device_health(session_generation, request_id);
     } else if (strcmp(command, "device.guide") == 0) {
         send_device_guide(session_generation, request_id);
+#if CONFIG_HOMEHUB_BOOT_DIARY
+    } else if (strcmp(command, "device.bootlog") == 0) {
+        uint32_t offset = 0;
+        cJSON *off = cmd_params
+                         ? cJSON_GetObjectItem(cmd_params, "offset")
+                         : nullptr;
+        if (cJSON_IsNumber(off) && off->valuedouble > 0) {
+            offset = static_cast<uint32_t>(off->valuedouble);
+        }
+        send_device_bootlog(session_generation, request_id, offset);
+#endif
     } else if (s_command_cb) {
         cJSON *result = s_command_cb(command, cmd_params, request_id,
                                      session_generation);
