@@ -66,6 +66,7 @@ static const char *TAG = "muse_voice";
 #define RETRY_MAX_US (120LL * 1000000)
 #define STALL_US (30LL * 1000000)               /* Hatch took none of a note this long: give up */
 #define ACK_WAIT_US (30LL * 1000000)            /* asleep, waiting for the VM to have a note */
+#define REPLY_WINDOW_US (30LL * 60 * 1000000)   /* a sent note's reply window (Dad Chat) */
 
 static QueueHandle_t s_queue;
 static volatile bool s_monitor;
@@ -122,6 +123,11 @@ typedef struct {
 
 static int s_held_count;
 static volatile bool s_waiting;        /* muse_voice_notes_waiting() */
+/* Dad Chat: a reply is expected for a while after a voice note goes out.
+ * The Wi-Fi nap waits out this window so a pushed reply can arrive while
+ * the kid is still waiting. A timestamp, so it can only ever delay the
+ * nap, never block it. */
+static int64_t s_reply_window_until_us;
 #if HOLD_NOTES
 static held_note_t s_held[HELD_MAX];   /* oldest first */
 static int64_t s_next_send_us;
@@ -669,6 +675,7 @@ static bool send_held(bool quiet)
     }
     const char *caption;
     if (delivered || interrupted) {
+        muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
         drop_oldest();
         s_next_send_us = 0;   /* the next one right away */
         s_send_backoff_us = RETRY_MIN_US;
@@ -743,6 +750,7 @@ static bool finish_note(void)
             }
         }
         if (fed) {
+            muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
             interrupted = hatch_reply(&delivered);
         }
         if (delivered || interrupted) {
@@ -976,4 +984,14 @@ bool muse_voice_resting(void)
 bool muse_voice_notes_waiting(void)
 {
     return s_waiting;
+}
+
+void muse_voice_note_sent(void)
+{
+    s_reply_window_until_us = esp_timer_get_time() + REPLY_WINDOW_US;
+}
+
+bool muse_voice_reply_window_open(void)
+{
+    return esp_timer_get_time() < s_reply_window_until_us;
 }

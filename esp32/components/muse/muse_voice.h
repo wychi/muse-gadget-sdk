@@ -59,3 +59,8 @@ bool muse_voice_resting(void);
 /* Voice notes recorded out of Hatch's reach wait to go, the oldest from the
  * last half hour: worth keeping Wi-Fi up for. */
 bool muse_voice_notes_waiting(void);
+
+/* A voice note went out; a reply is expected for the next 30 minutes.
+ * The Wi-Fi nap waits out this window (Dad Chat). */
+void muse_voice_note_sent(void);
+bool muse_voice_reply_window_open(void);
