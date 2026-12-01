@@ -1,0 +1,73 @@
+/* Host harness for the Dad Chat room core: checks the tokens, pill
+ * labels, colours, selectability (never single-chat yourself) and
+ * the BLE-tail identity rule. Prints "ok" and exits 0 on success. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "muse_dadchat_room_core.h"
+
+int main(void)
+{
+    /* Tokens round-trip, and an unknown tag (or a 1.3.1 file with no
+     * tag) parses as NONE so the relay defaults it to the group. */
+    assert(strcmp(dadchat_room_token(DADCHAT_ROOM_YOYO), "yoyo") == 0);
+    assert(strcmp(dadchat_room_token(DADCHAT_ROOM_GROUP), "group") == 0);
+    assert(strcmp(dadchat_room_token(DADCHAT_ROOM_DAD), "dad") == 0);
+    assert(strcmp(dadchat_room_token(DADCHAT_ROOM_YOUBANG), "youbang") == 0);
+    assert(strcmp(dadchat_room_token(DADCHAT_ROOM_YOUSHI), "youshi") == 0);
+    assert(dadchat_room_token(DADCHAT_ROOM_NONE)[0] == '\0');
+    assert(dadchat_room_token(DADCHAT_ROOM_COUNT)[0] == '\0');
+    assert(dadchat_room_from_token("group") == DADCHAT_ROOM_GROUP);
+    assert(dadchat_room_from_token("dad") == DADCHAT_ROOM_DAD);
+    assert(dadchat_room_from_token("youbang") == DADCHAT_ROOM_YOUBANG);
+    assert(dadchat_room_from_token("youshi") == DADCHAT_ROOM_YOUSHI);
+    assert(dadchat_room_from_token("yoyo") == DADCHAT_ROOM_YOYO);
+    assert(dadchat_room_from_token("") == DADCHAT_ROOM_NONE);
+    assert(dadchat_room_from_token("bogus") == DADCHAT_ROOM_NONE);
+    assert(dadchat_room_from_token(NULL) == DADCHAT_ROOM_NONE);
+
+    /* Pill labels, in the gadget's wording (只找X, not the phone's
+     * 只跟X), and the default is the group. */
+    assert(strcmp(dadchat_room_pill_label(DADCHAT_ROOM_YOYO), "悠悠") == 0);
+    assert(strcmp(dadchat_room_pill_label(DADCHAT_ROOM_GROUP), "全家群聊") == 0);
+    assert(strcmp(dadchat_room_pill_label(DADCHAT_ROOM_DAD), "只找爸爸") == 0);
+    assert(strcmp(dadchat_room_pill_label(DADCHAT_ROOM_YOUBANG), "只找佑邦") == 0);
+    assert(strcmp(dadchat_room_pill_label(DADCHAT_ROOM_YOUSHI), "只找悠式") == 0);
+    assert(DADCHAT_ROOM_DEFAULT == DADCHAT_ROOM_GROUP);
+
+    /* Colours match the design; the group is a light grey on the
+     * gadget's dark face (ink on the phone). */
+    assert(dadchat_room_color(DADCHAT_ROOM_YOYO) == 0xd9480f);
+    assert(dadchat_room_color(DADCHAT_ROOM_DAD) == 0x2f5d8a);
+    assert(dadchat_room_color(DADCHAT_ROOM_YOUBANG) == 0x0f7a5c);
+    assert(dadchat_room_color(DADCHAT_ROOM_YOUSHI) == 0xc05f06);
+    assert(dadchat_room_color(DADCHAT_ROOM_GROUP) == 0xd8d8d8);
+    assert(dadchat_room_color(DADCHAT_ROOM_NONE) == 0);
+
+    /* Selectability: every room but your own; the group is always
+     * pickable; a non-kid gadget picks nothing. */
+    for (int r = 0; r < DADCHAT_ROOM_COUNT; r++) {
+        assert(dadchat_room_selectable((dadchat_room_t)r, DADCHAT_ROOM_YOUBANG) ==
+               (r != DADCHAT_ROOM_YOUBANG));
+        assert(dadchat_room_selectable((dadchat_room_t)r, DADCHAT_ROOM_YOUSHI) ==
+               (r != DADCHAT_ROOM_YOUSHI));
+        assert(!dadchat_room_selectable((dadchat_room_t)r, DADCHAT_ROOM_NONE));
+    }
+    assert(!dadchat_room_selectable(DADCHAT_ROOM_NONE, DADCHAT_ROOM_YOUBANG));
+    assert(!dadchat_room_selectable(DADCHAT_ROOM_COUNT, DADCHAT_ROOM_YOUBANG));
+    assert(dadchat_room_selectable(DADCHAT_ROOM_GROUP, DADCHAT_ROOM_DAD));
+
+    /* Identity from the BLE name's tail, the same rule the standby
+     * name uses (424B98 -> Youbang, 424280 -> Youshi). */
+    assert(dadchat_room_self_from_ble_tail("MuseGadget-424B98") == DADCHAT_ROOM_YOUBANG);
+    assert(dadchat_room_self_from_ble_tail("MuseGadget-424b98") == DADCHAT_ROOM_YOUBANG);
+    assert(dadchat_room_self_from_ble_tail("MuseGadget-424280") == DADCHAT_ROOM_YOUSHI);
+    assert(dadchat_room_self_from_ble_tail("MuseGadget-123456") == DADCHAT_ROOM_NONE);
+    assert(dadchat_room_self_from_ble_tail("") == DADCHAT_ROOM_NONE);
+    assert(dadchat_room_self_from_ble_tail(NULL) == DADCHAT_ROOM_NONE);
+    assert(dadchat_room_self_from_ble_tail("short") == DADCHAT_ROOM_NONE);
+
+    printf("ok\n");
+    return 0;
+}

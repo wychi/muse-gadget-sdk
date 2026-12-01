@@ -25,6 +25,8 @@
 #include "freertos/queue.h"
 #include "sdkconfig.h"
 
+#include "muse_dadchat_room_core.h"
+
 /*
  * StopWatch with realtime enabled defaults to a held-mic call: hold yellow to
  * talk, release to listen in the same call, blue to end. Release hides the mic
@@ -139,5 +141,20 @@ bool muse_voice_reply_window_open(void);
  * /fs/upload), so the backend can forward the kid's actual voice to
  * the right Dad Chat side chat. Takes ownership of `pcm` (PSRAM) in
  * all cases — frees it when the upload can't be queued. Implemented
- * in main/dadchat_upload.c. */
-void dadchat_upload_submit(int16_t *pcm, size_t frames);
+ * in main/dadchat_upload.c. `room` is the standby face's pick for
+ * this note (muse_dadchat_room_core.h); it lands in the filename as
+ * the relay's routing label. A 悠悠 note is never submitted. */
+void dadchat_upload_submit(int16_t *pcm, size_t frames, dadchat_room_t room);
+
+/* Dad Chat replay (Family Radio Phase 2, main/dadchat_replay.c):
+ * received family voice notes are stored on-device (last 20) and
+ * replayed locally — no re-send, no heard-status change. Any task;
+ * the requests queue and the replay task plays them when idle. */
+void dadchat_replay_request_latest(void); /* tap: replay the newest stored note */
+void dadchat_replay_request_older(void);  /* long press: step to the next older one */
+int dadchat_replay_count(void);           /* stored notes, for the replay button's visibility */
+
+/* Whether a pushed clip is still waiting for the voice task to take
+ * it (muse_voice_request_mp3_play's slot). The replay task uses it
+ * to know when playback of one part has started. Any task. */
+bool muse_voice_clip_waiting(void);

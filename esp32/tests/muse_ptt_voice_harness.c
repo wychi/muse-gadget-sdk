@@ -69,15 +69,30 @@ void muse_wakeword_status(muse_wakeword_status_t *out) { *out = (muse_wakeword_s
  * VM session, so the upload is a no-op here — but the call must exist so
  * muse_voice.c links. Takes ownership like the real one (frees the
  * recording); the count lets a scenario assert a delivered note was
- * offered for upload. */
+ * offered for upload, and the room records which room it was for. */
 static int dadchat_upload_calls;
 static size_t dadchat_upload_frames;
-void dadchat_upload_submit(int16_t *pcm, size_t frames)
+static dadchat_room_t dadchat_upload_room;
+void dadchat_upload_submit(int16_t *pcm, size_t frames, dadchat_room_t room)
 {
     dadchat_upload_calls++;
     dadchat_upload_frames = frames;
+    dadchat_upload_room = room;
     free(pcm);
 }
+
+/* Dad Chat room (components/muse/muse_dadchat_room.c): the harness has no
+ * standby face, so the room is a scripted variable — group unless a
+ * scenario picks another. A wake resets it to the group, like the real
+ * one (muse_input.c's set_asleep). */
+static dadchat_room_t stub_room = DADCHAT_ROOM_GROUP;
+dadchat_room_t dadchat_room_get(void) { return stub_room; }
+void dadchat_room_reset(void) { stub_room = DADCHAT_ROOM_GROUP; }
+
+/* Dad Chat: the voice task reads the BLE name to tell a kid's gadget
+ * from any other board (a non-kid board always talks to Yo-yo). The
+ * harness models a generic board: no name, so never a kid's. */
+void muse_ble_status(muse_ble_status_t *out) { memset(out, 0, sizeof(*out)); }
 
 void muse_f2_arm(int restart_s) { (void)restart_s; }
 void muse_f2_print_result(void) {}

@@ -18,8 +18,14 @@ dependencies:
   espressif/cjson: "~1.7"
   joltwallet/littlefs:
     version: "^1.23"
-    rules:
+    # `matches` is OR: fetch when the avatar sync OR the Dad Chat
+    # replay wants the "files" partition. (`rules` is AND — a second
+    # rule there would require BOTH, which is wrong here.)
+    matches:
       - if: '$CONFIG{MUSE_AVATAR_DEPS} == "y"'
+      # Dad Chat replay (Family Radio Phase 2): the on-device store for
+      # received family voice notes (MUSE_DADCHAT_REPLAY, default off).
+      - if: '$CONFIG{MUSE_DADCHAT_REPLAY_DEPS} == "y"'
   # Optional software echo cancellation on ESP32-S3 voice boards.
   espressif/esp-sr:
     version: "==2.5.2"
