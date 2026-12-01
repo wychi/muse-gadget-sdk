@@ -118,6 +118,10 @@ class StopWatchPTT(unittest.TestCase):
                     command.append(str(MUSE / 'muse_mic_ring.c'))   # the real ring state (input: the bench's >ring=)
                 if kind == 'input':
                     command.append(str(MUSE / 'muse_charged.c'))   # what counts as charged
+                    # Dad Chat: set_asleep resets the picked room on every
+                    # wake; the real room state (pure C, its own header) links here.
+                    command.append(str(MUSE / 'muse_dadchat_room.c'))
+                    command.append(str(MUSE / 'muse_dadchat_room_core.c'))
                 if kind == 'voice':
                     command.append(str(MUSE / 'muse_turn_dot.c'))   # the turn dot follows the face's mode
                 if kind == 'voice' and (board, realtime) in WAKEWORD_BUILDS:
@@ -134,6 +138,9 @@ class StopWatchPTT(unittest.TestCase):
                 if kind == 'voice':
                     command.append(str(MUSE / 'muse_adpcm.c'))
                     command.append(str(MUSE / 'muse_resend.c'))
+                    # Dad Chat: the voice task reads the BLE name's tail
+                    # to tell a kid's gadget from any other board (pure C).
+                    command.append(str(MUSE / 'muse_dadchat_room_core.c'))
                 result = subprocess.run([*command, '-lm', '-o', str(out)], capture_output=True, text=True)
                 if result.returncode:
                     raise AssertionError(result.stdout + result.stderr)

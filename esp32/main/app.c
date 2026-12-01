@@ -81,6 +81,9 @@
 #include "noise_device_key_time.h"
 #include "image_fetch.h"
 #include "audio_fetch.h"
+#if CONFIG_MUSE_DADCHAT_REPLAY
+#include "dadchat_replay.h"
+#endif
 #include "noise_tunnel.h"
 #include "led_status.h"
 #include "session_image.h"
@@ -3341,6 +3344,7 @@ typedef struct {
     noise_ctrl_session_generation_t session_generation;
     char request_id[64];
     int64_t start_us;
+    char path[512];   /* the VM path, for the Dad Chat replay store */
 } audio_play_ctx_t;
 
 static void audio_play_send(audio_play_ctx_t *ctx, cJSON *result) {
@@ -3357,6 +3361,12 @@ static void audio_play_fetched(const audio_fetch_result_t *r, uint8_t *mp3,
     }
     int16_t *pcm = NULL;
     size_t frames = muse_hatch_mp3_decode(mp3, mp3_len, &pcm);
+#if CONFIG_MUSE_DADCHAT_REPLAY
+    /* Dad Chat replay: a pushed family voice note is stored on-device
+     * before the MP3 is freed, so the kid can replay it later with
+     * no connection. Non-family audio is ignored by the store. */
+    dadchat_replay_store(ctx->path, mp3, mp3_len);
+#endif
     free(mp3);
     if (!frames || !pcm) {
         free(pcm);
@@ -3392,6 +3402,7 @@ static cJSON *audio_play_file_command(
     if (!ctx) return command_error("out_of_memory", "failed to allocate");
     ctx->session_generation = session_generation;
     strncpy(ctx->request_id, request_id, sizeof(ctx->request_id) - 1);
+    strncpy(ctx->path, target->valuestring, sizeof(ctx->path) - 1);
     ctx->start_us = esp_timer_get_time();
     const char *code, *message;
     if (!audio_fetch_start_vm(target->valuestring, audio_play_fetched, ctx,

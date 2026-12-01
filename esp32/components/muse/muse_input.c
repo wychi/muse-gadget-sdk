@@ -100,6 +100,7 @@
 #include "muse_latest_reply.h"
 #endif
 #include "muse_voice.h"
+#include "muse_dadchat_room.h"
 #include "muse_wakeword_glue.h"
 #include "muse_wifi.h"
 #if CONFIG_MUSE_VIDEO
@@ -475,6 +476,11 @@ static void set_asleep(bool asleep, const char *why)
     if (asleep != muse_state_asleep()) {
         ESP_LOGI(TAG, "%s (%s)", asleep ? "sleeping" : "waking", why);
         muse_state_set_asleep(asleep);
+        if (!asleep) {
+            /* Dad Chat: every wake lands back on the group (R2), so a
+             * gadget that slept mid-pick never wakes into a stale room. */
+            dadchat_room_reset();
+        }
 #if CONFIG_MUSE_BOARD_SENSECAP_WATCHER
         if (asleep) {
             muse_review_close();   /* auto-sleep too: waking shows the live caption */

@@ -23,7 +23,10 @@
  * on the VM, where the backend (dad-chat-relay) picks it up and
  * forwards the kid's raw voice to the right Dad Chat side chat.
  * The node id in the path is the device identity, so the backend
- * routes by folder, never by guessing.
+ * routes by folder, never by guessing. The room tag in the filename
+ * (note-<seq>-<rand>-<room>.wav) tells the relay which room the note
+ * is for, so it can label it instead of defaulting everything to
+ * the group; a file without a tag (1.3.1) still reads as group.
  */
 
 #pragma once
@@ -31,6 +34,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "muse_dadchat_room_core.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,11 +52,14 @@ extern "C" {
  * (the file is fully known, unlike the streaming turn header). */
 void dadchat_upload_wav_header(uint8_t out[44], uint32_t frames);
 
-/* The VM path for one note: <dir>/<node>/note-<seq>-<rand>.wav.
+/* The VM path for one note: <dir>/<node>/note-<seq>-<rand>-<room>.wav.
  * `seq` is a per-boot counter, `rnd` a random 32-bit value; together
- * they make the name unique across reboots. Returns the length,
+ * they make the name unique across reboots. The room tag is the
+ * relay's routing label (group/dad/youbang/youshi; a 悠悠 note is
+ * never uploaded, so "yoyo" never appears here). Returns the length,
  * 0 if it doesn't fit. */
-size_t dadchat_upload_path(char *out, size_t cap, const char *node, uint32_t seq, uint32_t rnd);
+size_t dadchat_upload_path(char *out, size_t cap, const char *node, uint32_t seq, uint32_t rnd,
+                           dadchat_room_t room);
 
 /* The multipart preamble for `path` (the file part is named by its
  * basename). Returns the length, 0 if it doesn't fit. */

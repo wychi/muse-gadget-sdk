@@ -15,6 +15,7 @@
  */
 
 #include "muse_voice.h"
+#include "muse_dadchat_room.h"
 
 #include <math.h>
 #include <stdatomic.h>
@@ -33,6 +34,7 @@
 #include "mg_loud1s.h"   /* the loudest 1 s window in the "recorded" line (header-only) */
 #include "muse_adpcm.h"
 #include "muse_audio.h"
+#include "muse_ble.h"
 #include "muse_mic_ring.h"
 #include "muse_board.h"
 #include "muse_chat.h"
@@ -485,6 +487,12 @@ static volatile size_t s_seed_frames;
 static int16_t *s_rec;   /* MAX_FRAMES */
 static size_t s_rec_n, s_sent;
 static bool s_live = true;
+/* Dad Chat: the room picked on the standby face for the note being
+ * recorded, snapshotted when the press starts (a hands-free turn is
+ * always DADCHAT_ROOM_YOYO). Only a 悠悠 note goes up as a live turn
+ * to Muse; a family note is recorded and uploaded as a file, and
+ * never reaches the main chat. */
+static dadchat_room_t s_room = DADCHAT_ROOM_YOYO;
 static bool s_fail_caption;   /* the idle caption is a failed turn's */
 static bool s_fail_away;      /* and Muse has been out of reach since */
 static bool s_tried;     /* it went to Muse */
@@ -494,6 +502,7 @@ typedef struct {
     size_t frames;
     int64_t at_us;   /* when it was recorded */
     int tries;
+    dadchat_room_t room;   /* the standby face's pick for this note */
 } held_note_t;
 
 static int s_held_count;
@@ -929,7 +938,10 @@ static bool record(bool seeded, bool barge_in, size_t *held, char *why, size_t c
 #endif
     s_rec_n = s_sent = 0;
     s_live = s_tried = false;
-    if (!s_rec || (muse_hatch_ready() && !s_held_count)) {
+    /* Dad Chat: only a 悠悠 note goes up live. A family note is
+     * recorded, never streamed to Muse — the main chat must never
+     * see it. */
+    if ((!s_rec || (muse_hatch_ready() && !s_held_count)) && s_room == DADCHAT_ROOM_YOYO) {
         go_live();
     }
 #if CONFIG_MUSE_PHOTO_NOTES
@@ -1019,7 +1031,8 @@ static bool record(bool seeded, bool barge_in, size_t *held, char *why, size_t c
         }
         n += MUSE_AUDIO_CHUNK;
         bool tick = n % (MUSE_AUDIO_CHUNK * 5) == 0;
-        if (tick && s_rec && !s_live && !gave_up && !s_held_count && muse_hatch_ready()) {
+        if (tick && s_rec && !s_live && !gave_up && !s_held_count && muse_hatch_ready() &&
+            s_room == DADCHAT_ROOM_YOYO) {
             ESP_LOGI(TAG, "Muse in reach: streaming the note so far");
             go_live();
         }
@@ -1594,6 +1607,7 @@ static void hold_rec(bool tried)
         .frames = s_rec_n,
         .at_us = esp_timer_get_time(),
         .tries = tried,
+        .room = s_room,
     };
     s_rec = NULL;
     if (tried) {
@@ -1685,6 +1699,22 @@ static bool send_held(bool asleep)
     ESP_LOGI(TAG, "sending a saved note%s: %.1fs, from %llds ago, try %d", asleep ? " (asleep)" : "",
              (double)h->frames / MUSE_AUDIO_RATE, (long long)((esp_timer_get_time() - h->at_us) / 1000000),
              h->tries + 1);
+    if (h->room != DADCHAT_ROOM_YOYO) {
+        /* Family Radio: a held family note goes up as a file only —
+         * never as a live turn to Muse. Best-effort like the
+         * finish_note path: a failed upload drops the note. */
+        muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
+        dadchat_upload_submit(h->pcm, h->frames, h->room);   /* takes h->pcm */
+        h->pcm = NULL;
+        drop_oldest();
+        s_next_send_us = 0;   /* the next one right away */
+        if (asleep) {
+            muse_state_set_caption("Saved note sent");
+        } else {
+            go_idle("Saved note sent");
+        }
+        return false;
+    }
     muse_hatch_turn_begin();
     size_t sent = 0;
     feed_t fed = feed_rest(h->pcm, h->frames, &sent, true, false);
@@ -1707,10 +1737,8 @@ static bool send_held(bool asleep)
         return false;
     }
     ESP_LOGI(TAG, "saved note sent");
-    /* The audio reached the VM: dad gets the raw voice too. Takes
-     * h->pcm; drop_oldest below is then a no-op for the buffer. */
-    dadchat_upload_submit(h->pcm, h->frames);
-    h->pcm = NULL;
+    /* A 悠悠 note is a private live turn to Yo-yo: it uploads nothing.
+     * (Family notes never reach here — the branch above returns first.) */
     drop_oldest();
     s_next_send_us = 0;   /* the next one right away */
     if (asleep || landed == MUSE_HATCH_EV_DONE) {
@@ -1742,6 +1770,21 @@ static bool send_held(bool quiet)
         muse_state_set_mode(MUSE_MODE_THINKING);
         muse_state_set_caption("Sending saved note");
     }
+    if (h->room != DADCHAT_ROOM_YOYO) {
+        /* Family Radio: a held family note goes up as a file only —
+         * never as a live turn to Muse. Best-effort like the
+         * finish_note path: a failed upload drops the note. */
+        muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
+        dadchat_upload_submit(h->pcm, h->frames, h->room);   /* takes h->pcm */
+        h->pcm = NULL;
+        drop_oldest();
+        s_next_send_us = 0;   /* the next one right away */
+        s_send_backoff_us = RETRY_MIN_US;
+        if (quiet) {
+            muse_state_set_caption("Saved note sent");
+        }
+        return false;
+    }
     muse_hatch_turn_begin();
     size_t sent = 0;
     feed_t fed = feed_rest(h->pcm, h->frames, &sent, true, false);
@@ -1763,10 +1806,9 @@ static bool send_held(bool quiet)
     const char *caption;
     if (delivered || interrupted) {
         muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
-        /* The audio went up: dad gets the raw voice too. Takes h->pcm;
-         * drop_oldest below is then a no-op for the buffer. */
-        dadchat_upload_submit(h->pcm, h->frames);
-        h->pcm = NULL;
+        /* A 悠悠 note is a private live turn to Yo-yo: it uploads
+         * nothing. (Family notes never reach here — the branch above
+         * returns first.) */
         drop_oldest();
         s_next_send_us = 0;   /* the next one right away */
         s_send_backoff_us = RETRY_MIN_US;
@@ -1837,6 +1879,27 @@ static bool finish_note(void)
             fed = true;
         }
         muse_audio_chirp(0);
+        if (s_room != DADCHAT_ROOM_YOYO) {
+            /* Family Radio: the note goes to the family room as a
+             * file, never as a live turn to Muse — the main chat must
+             * never see it. No reply to wait for here; dad's reply
+             * arrives as a push while the window is open. */
+            if (hands_free_off()) {
+                drop_rec();
+                return false;
+            }
+            if (muse_hatch_ready()) {
+                muse_voice_note_sent();   /* a reply is expected: hold the Wi-Fi nap */
+                /* Takes s_rec; drop_rec below is then a no-op. */
+                dadchat_upload_submit(s_rec, s_rec_n, s_room);
+                s_rec = NULL;
+                drop_rec();
+                go_idle("Sent");
+            } else {
+                hold_rec(s_tried);   /* sends later, upload-only (send_held) */
+            }
+            return false;
+        }
         if (s_live && !fed) {
             /* Muse is behind (still connecting, say): the rest from the kept note. */
             muse_state_set_mode(MUSE_MODE_THINKING);
@@ -1851,13 +1914,11 @@ static bool finish_note(void)
             interrupted = hatch_reply(&delivered, "Sending voice note");
         }
         if (delivered || interrupted || hands_free_off()) {
-            if (fed) {
-                /* The audio went up: dad gets the raw voice too
-                 * (main/dadchat_upload.c). Takes s_rec; drop_rec below
-                 * is then a no-op. */
-                dadchat_upload_submit(s_rec, s_rec_n);
-                s_rec = NULL;
-            }
+            /* A 悠悠 note is a private live turn to Yo-yo: it uploads
+             * nothing (1.3.1 uploaded every delivered note, which is
+             * what leaked private Yo-yo turns into the family room).
+             * Family notes never reach here — the branch above
+             * returns first. */
             drop_rec();   /* a hands-free note whose listening was turned off is never kept */
             return interrupted;
         }
@@ -1908,6 +1969,13 @@ static bool can_record(void)
     s_rec = heap_caps_malloc(MAX_FRAMES * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!s_rec) {
         ESP_LOGE(TAG, "no memory to keep a note");
+    }
+    if (!s_rec && dadchat_room_get() != DADCHAT_ROOM_YOYO) {
+        /* A family note has nowhere to go without a kept recording:
+         * no live turn carries it, so refusing beats recording into
+         * the void. (A 悠悠 note streams live and needs no buffer.) */
+        go_idle("Couldn't save the note");
+        return false;
     }
 #endif
     if (!ready && !s_rec) {
@@ -2921,6 +2989,17 @@ static void voice_task(void *arg)
         size_t held;
         char why[96];
         AT("talk turn (Wi-Fi)");
+        /* Dad Chat: the room picked on the standby face before this
+         * press; a hands-free (wake word) turn is always a private
+         * Yo-yo turn, whatever the face shows. A gadget that isn't
+         * one of the kids' has no face to pick from, so it always
+         * talks to Yo-yo — the pre-room behaviour (a live turn, never
+         * an upload) is kept for every other board. */
+        muse_ble_status_t ble;
+        muse_ble_status(&ble);
+        dadchat_room_t self = dadchat_room_self_from_ble_tail(ble.name);
+        s_room = synthetic ? DADCHAT_ROOM_YOYO
+                           : self == DADCHAT_ROOM_NONE ? DADCHAT_ROOM_YOYO : dadchat_room_get();
         /* A toggled note's opening is in the ring already (a reply's tail skipped). */
         muse_wakeword_set_ptt_turn(!synthetic);   /* a real turn pauses the runner */
         bool ok = record(synthetic, pending_down && !toggle, &held, why, sizeof(why));
@@ -3049,6 +3128,11 @@ bool muse_voice_request_mp3_play(int16_t *pcm, size_t frames)
     s_clip_pcm = pcm;
     muse_state_nudge();
     return true;
+}
+
+bool muse_voice_clip_waiting(void)
+{
+    return s_clip_pcm != NULL;
 }
 
 bool muse_voice_resting(void)

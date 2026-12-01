@@ -46,6 +46,8 @@ if(CONFIG_MUSE_ENABLED)
         "muse_pmu.c"
         "muse_input.c"
         "muse_voice.c"
+        "muse_dadchat_room.c"        # Dad Chat: the picked room, RAM only
+        "muse_dadchat_room_core.c"   # its rooms and rules, pure C
         "muse_adpcm.c"
         "muse_settings.c"
         "muse_text.c"

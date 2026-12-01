@@ -62,6 +62,7 @@
 typedef struct {
     int16_t *pcm;   /* PSRAM, owned by the uploader once queued */
     size_t frames;
+    dadchat_room_t room;   /* the standby face's pick for this note */
 } upload_item_t;
 
 static QueueHandle_t s_queue;
@@ -115,8 +116,9 @@ static bool upload_send(void *ctx, const void *data, size_t len, bool end_body)
 }
 
 /* Uploads one note's WAV and frees nothing (the caller frees pcm).
- * False when the file didn't land. */
-static bool upload_one(int16_t *pcm, size_t frames)
+ * False when the file didn't land. The room tag in the filename is
+ * the relay's routing label (muse_dadchat_room_core.h). */
+static bool upload_one(int16_t *pcm, size_t frames, dadchat_room_t room)
 {
     const char *node = identity_node_id();
     if (!node || !node[0]) {
@@ -124,7 +126,7 @@ static bool upload_one(int16_t *pcm, size_t frames)
         return false;
     }
     char path[160];
-    size_t path_len = dadchat_upload_path(path, sizeof(path), node, ++s_seq, esp_random());
+    size_t path_len = dadchat_upload_path(path, sizeof(path), node, ++s_seq, esp_random(), room);
     if (!path_len) {
         ESP_LOGW(TAG, "no path for a %.1fs note", (double)frames / DADCHAT_UPLOAD_RATE);
         return false;
@@ -182,12 +184,12 @@ static void upload_task(void *arg)
     for (;;) {
         upload_item_t item;
         if (xQueueReceive(s_queue, &item, portMAX_DELAY) != pdPASS) continue;
-        upload_one(item.pcm, item.frames);
+        upload_one(item.pcm, item.frames, item.room);
         free(item.pcm);
     }
 }
 
-void dadchat_upload_submit(int16_t *pcm, size_t frames)
+void dadchat_upload_submit(int16_t *pcm, size_t frames, dadchat_room_t room)
 {
     /* Takes ownership of pcm in all cases: frees it when there is
      * nothing to upload, or when the upload can't be queued. */
@@ -212,7 +214,7 @@ void dadchat_upload_submit(int16_t *pcm, size_t frames)
             return;
         }
     }
-    upload_item_t item = {.pcm = pcm, .frames = frames};
+    upload_item_t item = {.pcm = pcm, .frames = frames, .room = room};
     if (xQueueSend(s_queue, &item, 0) != pdPASS) {
         /* Full: the newest note matters most, so the oldest queued
          * one goes. */

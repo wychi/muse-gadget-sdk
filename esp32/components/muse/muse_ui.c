@@ -53,6 +53,7 @@
 #include "muse_ble.h"
 #include "muse_audio.h"
 #include "muse_board.h"
+#include "muse_dadchat_room_core.h"
 #if CONFIG_MUSE_GADGET_BLE_LIVE_CALL
 #include "muse_call.h"
 #include "muse_subs.h"
@@ -4225,6 +4226,15 @@ esp_err_t muse_ui_start(void)
     muse_passcode_set_supported(s_home);   /* the passcode lock on the v1.0 home's panels (Settings > Passcode) */
     if (s_home) {
         muse_home_geom(s_w, s_h, muse_board->round, muse_board->corner_px, &s_hg);
+        /* Dad Chat: a kid's gadget gains the room pills under the date
+         * line, so the hold disc shrinks and the Muse row drops (the
+         * avatar's y comes from s_hg.muse_y, so it drops with it). The
+         * BLE name is set in glue init, before the UI starts. */
+        muse_ble_status_t bs;
+        muse_ble_status(&bs);
+        if (dadchat_room_self_from_ble_tail(bs.name) != DADCHAT_ROOM_NONE) {
+            muse_home_geom_dadchat(&s_hg);
+        }
         s_canvas_px = s_hg.muse_px;
         s_dy = 0;
     }

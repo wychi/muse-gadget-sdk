@@ -161,6 +161,22 @@ if(CONFIG_MUSE_ENABLED)
     # MUSE_ENABLED selects HOMEHUB_DAEMON_REQUESTS, so noise_ctrl_req_*
     # is available wherever this builds.
     list(APPEND GADGET_SRCS "dadchat_upload.c" "dadchat_upload_core.c")
+    # Dad Chat replay (Family Radio Phase 2): received family voice notes
+    # stored on-device (last 20) and replayed from one standby button.
+    # Gated on MUSE_DADCHAT_REPLAY (default off): the store lives on the
+    # "files" LittleFS partition, whose mount is avatar_files.c — the s3
+    # profile otherwise never builds it (CONFIG_MUSE_AVATAR_SYNC is
+    # off) — and the littlefs component comes in via that config too
+    # (components/muse/idf_component.yml).
+    if(CONFIG_MUSE_DADCHAT_REPLAY)
+        list(APPEND GADGET_SRCS "dadchat_replay.c" "dadchat_replay_core.c")
+        # avatar_files.c mounts the partition; skip it when the avatar
+        # sync block below already compiles it (both on would define
+        # muse_avatar_files_mount twice).
+        if(NOT CONFIG_MUSE_AVATAR_SYNC)
+            list(APPEND GADGET_SRCS "avatar_files.c")
+        endif()
+    endif()
 endif()
 
 if(CONFIG_HOMEHUB_ERROR_REPORT)
@@ -348,4 +364,14 @@ if(CONFIG_MUSE_AVATAR_SYNC)
     muse_avatar_add_webp(${COMPONENT_LIB})
     idf_component_get_property(avatar_littlefs joltwallet__littlefs COMPONENT_LIB)
     target_link_libraries(${COMPONENT_LIB} PRIVATE ${avatar_littlefs})
+endif()
+
+if(CONFIG_MUSE_DADCHAT_REPLAY)
+    # The replay store mounts the "files" LittleFS partition via
+    # avatar_files.c; the littlefs component is fetched by the
+    # MUSE_DADCHAT_REPLAY_DEPS rule (components/muse/idf_component.yml).
+    # Same link as the avatar-sync block above, without its sources —
+    # the s3 profile never turns AVATAR_SYNC on.
+    idf_component_get_property(dadchat_littlefs joltwallet__littlefs COMPONENT_LIB)
+    target_link_libraries(${COMPONENT_LIB} PRIVATE ${dadchat_littlefs})
 endif()
