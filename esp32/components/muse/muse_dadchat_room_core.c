@@ -128,6 +128,18 @@ void dadchat_room_set_self_node_id(const char *node_id)
     snprintf(s_self_node_id, sizeof(s_self_node_id), "%s", node_id);
 }
 
+const char *dadchat_room_self_node_id(void)
+{
+    return s_self_node_id;
+}
+
+bool dadchat_room_page_visible(dadchat_room_t room, dadchat_room_t self)
+{
+    if (room < 0 || room >= DADCHAT_ROOM_COUNT) return false;
+    if (self == DADCHAT_ROOM_NONE) return true;   /* unknown kid: fail open, show all */
+    return room != self;
+}
+
 dadchat_room_t dadchat_room_self(const char *ble_name)
 {
     /* The node id first: it is stored at setup, it is the identity

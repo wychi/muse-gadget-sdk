@@ -98,6 +98,25 @@ int main(void)
     dadchat_room_set_self_node_id(NULL);
     assert(dadchat_room_self("MuseGadget-424B98") == DADCHAT_ROOM_YOUBANG);
 
+    /* The chatroom page (1.3.4): fail open — every room shows when
+     * the kid is unknown; a known kid never sees their own room. */
+    for (int r = 0; r < DADCHAT_ROOM_COUNT; r++) {
+        assert(dadchat_room_page_visible((dadchat_room_t)r, DADCHAT_ROOM_YOUBANG) ==
+               (r != DADCHAT_ROOM_YOUBANG));
+        assert(dadchat_room_page_visible((dadchat_room_t)r, DADCHAT_ROOM_YOUSHI) ==
+               (r != DADCHAT_ROOM_YOUSHI));
+        assert(dadchat_room_page_visible((dadchat_room_t)r, DADCHAT_ROOM_NONE));
+    }
+    assert(!dadchat_room_page_visible(DADCHAT_ROOM_NONE, DADCHAT_ROOM_YOUBANG));
+    assert(!dadchat_room_page_visible(DADCHAT_ROOM_COUNT, DADCHAT_ROOM_NONE));
+
+    /* The node id the page's diagnostic line shows: the pushed value,
+     * or "" until main pushes it. */
+    dadchat_room_set_self_node_id("homelink-424b98");
+    assert(strcmp(dadchat_room_self_node_id(), "homelink-424b98") == 0);
+    dadchat_room_set_self_node_id(NULL);
+    assert(dadchat_room_self_node_id()[0] == '\0');
+
     /* Standby date-line names. */
     assert(strcmp(dadchat_room_person_name(DADCHAT_ROOM_YOUBANG), "Youbang") == 0);
     assert(strcmp(dadchat_room_person_name(DADCHAT_ROOM_YOUSHI), "Youshi") == 0);
