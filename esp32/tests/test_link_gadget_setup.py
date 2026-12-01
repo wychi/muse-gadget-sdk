@@ -374,6 +374,9 @@ static bool commit_pending_image_on_this_stack(const char *why) {
     return true;
 }
 static void noise_ctrl_set_node_id(const char *node) { assert(!strcmp(node, identity_node_id())); noise_node_sets++; }
+/* Dad Chat (1.3.3): the setup commit reports the (possibly new) node
+ * id to the room core, next to the control session's copy above. */
+static void dadchat_room_set_self_node_id(const char *node) { assert(!strcmp(node, identity_node_id())); }
 static int disconnects;
 static void ble_server_disconnect_pairing_session(uint32_t g) { assert(g != 0); disconnects++; }
 static void identity_note_paired_sdk_token(void) { config_set_str("pair_sdk_hint", "mgst_hint"); }

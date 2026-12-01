@@ -74,7 +74,7 @@ class DadchatUpload(unittest.TestCase):
         # task snapshots it when the note starts, and a held note
         # carries its room with it. A gadget that isn't one of the
         # kids' has no face to pick from, so it always talks to Yo-yo.
-        self.assertIn("dadchat_room_self_from_ble_tail(ble.name)", voice)
+        self.assertIn("dadchat_room_self(ble.name)", voice)
         self.assertIn("self == DADCHAT_ROOM_NONE ? DADCHAT_ROOM_YOYO : dadchat_room_get()", voice)
         self.assertIn("held_note_t", voice)
         self.assertIn("dadchat_room_t room;", voice)

@@ -142,6 +142,7 @@
 #include "muse_voice.h"
 #include "muse_clock.h"
 #include "muse_chat.h"
+#include "muse_dadchat_room_core.h"
 #include "muse_state.h"
 #include "muse_voice.h"
 // Muse joins Wi-Fi from its own settings, before or without pairing.
@@ -1822,6 +1823,7 @@ static bool commit_setup(void) {
     if (identity_refresh_node_id()) {
         ESP_LOGI(TAG, "node id is now %s", identity_node_id());
         noise_ctrl_set_node_id(identity_node_id());
+        dadchat_room_set_self_node_id(identity_node_id());
     }
     atomic_fetch_add_explicit(&s_setup_gen, 1, memory_order_acq_rel);   // a new pairing
     return true;
@@ -2166,6 +2168,7 @@ static bool accept_pairing_credentials(const char *access_token,
     if (ok && identity_refresh_node_id()) {
         ESP_LOGI(TAG, "node id is now %s", identity_node_id());
         noise_ctrl_set_node_id(identity_node_id());
+        dadchat_room_set_self_node_id(identity_node_id());
     }
     return ok;
 }

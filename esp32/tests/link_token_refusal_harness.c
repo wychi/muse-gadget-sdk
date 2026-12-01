@@ -267,6 +267,9 @@ static bool identity_refresh_node_id(void) { return false; }
 static bool s_unstored_usable;   /* a Home Link build (MUSE_NODE_ID_PREFIX "homelink") */
 static bool identity_unstored_id_usable(void) { return s_unstored_usable; }
 static void noise_ctrl_set_node_id(const char *node) { (void)node; }
+/* Dad Chat (1.3.3): main reports the node id so the room core knows
+ * which kid this gadget is; the host harness needs no room state. */
+static void dadchat_room_set_self_node_id(const char *node) { (void)node; }
 static bool wifi_mgr_is_connected(void) { return true; }
 static bool s_noise_running;
 static bool noise_ctrl_is_running(void) { return s_noise_running; }
