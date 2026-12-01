@@ -50,12 +50,18 @@ void dadchat_upload_wav_header(uint8_t out[44], uint32_t frames)
     put_u32le(out + 40, data);
 }
 
-size_t dadchat_upload_path(char *out, size_t cap, const char *node, uint32_t seq, uint32_t rnd)
+size_t dadchat_upload_path(char *out, size_t cap, const char *node, uint32_t seq, uint32_t rnd,
+                           dadchat_room_t room)
 {
     /* uint32_t is unsigned long on this target, so %u/%x would trip
-     * -Werror=format: use the PRI macros. */
-    int n = snprintf(out, cap, "%s/%s/note-%" PRIu32 "-%08" PRIx32 ".wav",
-                     DADCHAT_UPLOAD_DIR, node, seq, rnd);
+     * -Werror=format: use the PRI macros. A 悠悠 note is never
+     * uploaded, so its tag ("yoyo") must never reach a filename
+     either; an invalid room falls back to the group tag, so the
+     * relay still gets a readable label. */
+    const char *tag = dadchat_room_token(room);
+    if (room == DADCHAT_ROOM_YOYO || !tag[0]) tag = dadchat_room_token(DADCHAT_ROOM_GROUP);
+    int n = snprintf(out, cap, "%s/%s/note-%" PRIu32 "-%08" PRIx32 "-%s.wav",
+                     DADCHAT_UPLOAD_DIR, node, seq, rnd, tag);
     if (n < 0 || (size_t)n >= cap) return 0;
     return (size_t)n;
 }

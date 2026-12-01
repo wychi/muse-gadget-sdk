@@ -51,18 +51,26 @@ static void check_wav(void)
 static void check_path(void)
 {
     char path[160];
-    size_t n = dadchat_upload_path(path, sizeof(path), "homelink-424280", 7, 0x1234abcd);
-    assert(n == strlen("workspace/gadget-audio/dad-chat-uploads/homelink-424280/note-7-1234abcd.wav"));
-    assert(!strcmp(path, "workspace/gadget-audio/dad-chat-uploads/homelink-424280/note-7-1234abcd.wav"));
+    size_t n = dadchat_upload_path(path, sizeof(path), "homelink-424280", 7, 0x1234abcd, DADCHAT_ROOM_GROUP);
+    assert(n == strlen("workspace/gadget-audio/dad-chat-uploads/homelink-424280/note-7-1234abcd-group.wav"));
+    assert(!strcmp(path, "workspace/gadget-audio/dad-chat-uploads/homelink-424280/note-7-1234abcd-group.wav"));
+    /* The room tag is the relay's routing label. */
+    n = dadchat_upload_path(path, sizeof(path), "homelink-424b98", 3, 0x00ff00ff, DADCHAT_ROOM_DAD);
+    assert(!strcmp(path, "workspace/gadget-audio/dad-chat-uploads/homelink-424b98/note-3-00ff00ff-dad.wav"));
+    n = dadchat_upload_path(path, sizeof(path), "homelink-424280", 2, 0xabcdef01, DADCHAT_ROOM_YOUSHI);
+    assert(!strcmp(path, "workspace/gadget-audio/dad-chat-uploads/homelink-424280/note-2-abcdef01-youshi.wav"));
+    /* A 悠悠 note is never uploaded, so its tag falls back to the group. */
+    n = dadchat_upload_path(path, sizeof(path), "homelink-424280", 1, 1, DADCHAT_ROOM_YOYO);
+    assert(!strcmp(path, "workspace/gadget-audio/dad-chat-uploads/homelink-424280/note-1-00000001-group.wav"));
     /* Too small a buffer is refused, not truncated. */
     char tiny[10];
-    assert(dadchat_upload_path(tiny, sizeof(tiny), "homelink-424280", 7, 0x1234abcd) == 0);
+    assert(dadchat_upload_path(tiny, sizeof(tiny), "homelink-424280", 7, 0x1234abcd, DADCHAT_ROOM_GROUP) == 0);
 }
 
 /* ---- the preamble ---- */
 static void check_preamble(void)
 {
-    const char *path = "workspace/gadget-audio/dad-chat-uploads/homelink-424b98/note-3-00ff00ff.wav";
+    const char *path = "workspace/gadget-audio/dad-chat-uploads/homelink-424b98/note-3-00ff00ff-dad.wav";
     char pre[512];
     size_t n = dadchat_upload_preamble(pre, sizeof(pre), path);
     assert(n > 0 && n < sizeof(pre) && pre[n] == '\0');
@@ -71,7 +79,7 @@ static void check_preamble(void)
     assert(strstr(pre, path));
     assert(strstr(pre, "content-disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n"));
     assert(strstr(pre, "content-disposition: form-data; name=\"create_parent\"\r\n\r\ntrue\r\n"));
-    assert(strstr(pre, "content-disposition: form-data; name=\"file\"; filename=\"note-3-00ff00ff.wav\"\r\n\r\n"));
+    assert(strstr(pre, "content-disposition: form-data; name=\"file\"; filename=\"note-3-00ff00ff-dad.wav\"\r\n\r\n"));
     /* The preamble ends with the blank line before the file bytes. */
     assert(n >= 4 && !memcmp(pre + n - 4, "\r\n\r\n", 4));
 }
@@ -106,7 +114,7 @@ static void check_emit_small(void)
      * header + PCM + epilogue, byte for byte. */
     int16_t pcm[100];
     for (int i = 0; i < 100; i++) pcm[i] = (int16_t)(i * 257 - 12000);
-    const char *path = "workspace/gadget-audio/dad-chat-uploads/homelink-424280/note-1-00000001.wav";
+    const char *path = "workspace/gadget-audio/dad-chat-uploads/homelink-424280/note-1-00000001-group.wav";
     reset_rec();
     assert(dadchat_upload_emit(record_send, NULL, pcm, 100, path));
     assert(g_end_calls == 1 && g_max_piece <= DADCHAT_UPLOAD_MAX_PIECE);
@@ -134,7 +142,7 @@ static void check_emit_60s(void)
      * header carries the real size, and the audio is verbatim. */
     static int16_t pcm[960000];
     for (int i = 0; i < 960000; i++) pcm[i] = (int16_t)(i & 0x7fff);
-    const char *path = "workspace/gadget-audio/dad-chat-uploads/homelink-424b98/note-2-abcdef01.wav";
+    const char *path = "workspace/gadget-audio/dad-chat-uploads/homelink-424b98/note-2-abcdef01-youshi.wav";
     reset_rec();
     assert(dadchat_upload_emit(record_send, NULL, pcm, 960000, path));
     assert(g_end_calls == 1 && g_max_piece == DADCHAT_UPLOAD_MAX_PIECE);

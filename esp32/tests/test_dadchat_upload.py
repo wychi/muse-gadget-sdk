@@ -34,6 +34,8 @@ class DadchatUpload(unittest.TestCase):
     def test_wire_format(self):
         # The core compiles standalone (no IDF) and its harness
         # checks the WAV header, path, preamble and emitted body.
+        # The path builder needs the room core (components/muse) for
+        # the filename's room tag.
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "dadchat_upload"
             env = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
@@ -41,9 +43,10 @@ class DadchatUpload(unittest.TestCase):
             built = subprocess.run(
                 [*shlex.split(os.environ.get("CC", "cc")), "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g",
                  "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                 "-I", str(MAIN),
+                 "-I", str(MAIN), "-I", str(MUSE),
                  str(ROOT / "tests/dadchat_upload_harness.c"),
-                 str(MAIN / "dadchat_upload_core.c"), "-o", str(binary)],
+                 str(MAIN / "dadchat_upload_core.c"),
+                 str(MUSE / "muse_dadchat_room_core.c"), "-o", str(binary)],
                 capture_output=True, text=True, env=env)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             ran = subprocess.run([str(binary)], capture_output=True, text=True, env=env)
@@ -51,20 +54,30 @@ class DadchatUpload(unittest.TestCase):
             self.assertEqual(ran.stdout.strip(), "ok")
 
     def test_upload_is_wired_on_delivery(self):
-        # A delivered note files its voice; a held note does when it
-        # later delivers. The submitter takes the recording's buffer,
-        # so the drop after it is a no-op for the buffer.
+        # A delivered family note files its voice, tagged with the
+        # room picked on the standby face; a held family note does
+        # when it later delivers. A 悠悠 note is a private live turn
+        # and uploads nothing. The submitter takes the recording's
+        # buffer, so the drop after it is a no-op for the buffer.
         voice = (MUSE / "muse_voice.c").read_text()
-        self.assertIn("dadchat_upload_submit(s_rec, s_rec_n);", voice)
-        self.assertEqual(voice.count("dadchat_upload_submit(h->pcm, h->frames);"), 2)
+        self.assertIn("dadchat_upload_submit(s_rec, s_rec_n, s_room);", voice)
+        self.assertEqual(voice.count("dadchat_upload_submit(h->pcm, h->frames, h->room);"), 2)
         header = (MUSE / "muse_voice.h").read_text()
-        self.assertIn("void dadchat_upload_submit(int16_t *pcm, size_t frames);", header)
+        self.assertIn("void dadchat_upload_submit(int16_t *pcm, size_t frames, dadchat_room_t room);", header)
         # The firmware build compiles the uploader with the Muse UI,
         # and the PTT host harness stubs it so muse_voice.c links.
         cmake = (ROOT / "main/CMakeLists.txt").read_text()
         self.assertIn('"dadchat_upload.c" "dadchat_upload_core.c"', cmake)
         harness = (ROOT / "tests/muse_ptt_voice_harness.c").read_text()
-        self.assertIn("void dadchat_upload_submit(int16_t *pcm, size_t frames)", harness)
+        self.assertIn("void dadchat_upload_submit(int16_t *pcm, size_t frames, dadchat_room_t room)", harness)
+        # The room the face picked travels with the note: the voice
+        # task snapshots it when the note starts, and a held note
+        # carries its room with it. A gadget that isn't one of the
+        # kids' has no face to pick from, so it always talks to Yo-yo.
+        self.assertIn("dadchat_room_self_from_ble_tail(ble.name)", voice)
+        self.assertIn("self == DADCHAT_ROOM_NONE ? DADCHAT_ROOM_YOYO : dadchat_room_get()", voice)
+        self.assertIn("held_note_t", voice)
+        self.assertIn("dadchat_room_t room;", voice)
 
     def test_upload_routes_by_device(self):
         # The file's path carries the node id, so the backend routes
