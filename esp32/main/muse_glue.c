@@ -52,6 +52,7 @@
 #include "session_image.h"
 #include "mg_face.h"
 #include "muse_clock.h"
+#include "muse_dadchat_room_core.h"
 #include "token_fp.h"
 #if CONFIG_MUSE_WASM_APPS
 #include "muse_apps.h"
@@ -1010,6 +1011,13 @@ void muse_glue_start(void) {
 
 void muse_glue_storage_ready(void) {
     muse_ble_set_name(identity_ble_name());
+    /* Dad Chat: identity is known now (identity_init ran just before
+     * this), so tell the room core this gadget's node id. The UI
+     * waits on BIT_STORAGE below, so the standby pills, the shrunk
+     * disc and the voice flow all see the node id from the first
+     * tick — they no longer depend on the BLE display name alone
+     * (on 1.3.2 that name never mapped, hiding all three). */
+    dadchat_room_set_self_node_id(identity_node_id());
     xEventGroupSetBits(s_ready, BIT_STORAGE);
 }
 

@@ -4229,10 +4229,12 @@ esp_err_t muse_ui_start(void)
         /* Dad Chat: a kid's gadget gains the room pills under the date
          * line, so the hold disc shrinks and the Muse row drops (the
          * avatar's y comes from s_hg.muse_y, so it drops with it). The
-         * BLE name is set in glue init, before the UI starts. */
+         * kid is dadchat_room_self(): the node id (set in glue's
+         * storage-ready, before the UI starts) first, the BLE name
+         * only as a fallback. */
         muse_ble_status_t bs;
         muse_ble_status(&bs);
-        if (dadchat_room_self_from_ble_tail(bs.name) != DADCHAT_ROOM_NONE) {
+        if (dadchat_room_self(bs.name) != DADCHAT_ROOM_NONE) {
             muse_home_geom_dadchat(&s_hg);
         }
         s_canvas_px = s_hg.muse_px;

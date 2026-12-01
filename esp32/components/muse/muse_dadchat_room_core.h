@@ -82,8 +82,36 @@ bool dadchat_room_selectable(dadchat_room_t room, dadchat_room_t self);
 
 /* Which kid this gadget is, from its BLE name's six-hex tail — the
  * same rule muse_home.c uses for the standby name (424B98 -> Youbang,
- * 424280 -> Youshi). DADCHAT_ROOM_NONE when the tail matches neither. */
+ * 424280 -> Youshi). DADCHAT_ROOM_NONE when the tail matches neither.
+ * Kept as a fallback only: the BLE name is a display string owned by
+ * the BLE stack, and on 1.3.2 it never mapped on either shipped
+ * gadget (the name the tick sees falls back to "Muse"), which hid
+ * the pills, the replay button, the shrunk disc and the standby
+ * name together. Prefer dadchat_room_self(). */
 dadchat_room_t dadchat_room_self_from_ble_tail(const char *ble_name);
+
+/* Which kid this gadget is, from its node id — the identity the
+ * backend already knows (homelink-424b98 -> Youbang, homelink-424280
+ * -> Youshi; a "gadget-" prefix maps the same way). The node id is
+ * stored at setup and does not depend on the BLE stack, so it is the
+ * primary source. DADCHAT_ROOM_NONE when the tail matches neither. */
+dadchat_room_t dadchat_room_self_from_node_id(const char *node_id);
+
+/* Tells the core this gadget's node id, once identity is known
+ * (muse_glue_storage_ready, and again if a setup commit changes it).
+ * The id is copied; NULL clears it. */
+void dadchat_room_set_self_node_id(const char *node_id);
+
+/* Which kid this gadget is: the stored node id first, the BLE
+ * name's tail as a fallback. DADCHAT_ROOM_NONE only when neither
+ * names one of the kids. Every Dad Chat call site (the home tick,
+ * the home geometry, the voice flow) must use this one helper, so
+ * they can never disagree about who this gadget belongs to. */
+dadchat_room_t dadchat_room_self(const char *ble_name);
+
+/* The kid's name for the standby date line ("Youbang" / "Youshi"),
+ * "" for any other room. */
+const char *dadchat_room_person_name(dadchat_room_t room);
 
 #ifdef __cplusplus
 }

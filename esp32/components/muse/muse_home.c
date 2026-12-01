@@ -1304,21 +1304,6 @@ static void fit_label(lv_obj_t *l, const char *text, int caps_top)
 }
 
 
-/* Dad Chat: the kid's name for this gadget, from its BLE name's tail —
- * the same six hex digits as the node id (424B98 -> Youbang, 424280 ->
- * Youshi). "" when this isn't one of the two kids' gadgets, so an
- * unmapped board keeps the plain date line. */
-static const char *dadchat_display_name(const char *ble_name)
-{
-    if (!ble_name) return "";
-    size_t n = strlen(ble_name);
-    if (n < 6) return "";
-    const char *tail = ble_name + n - 6;
-    if (!strcmp(tail, "424B98") || !strcmp(tail, "424b98")) return "Youbang";
-    if (!strcmp(tail, "424280")) return "Youshi";
-    return "";
-}
-
 void muse_home_tick(const muse_home_state_t *st)
 {
     if (!s_root) {
@@ -1384,8 +1369,10 @@ void muse_home_tick(const muse_home_state_t *st)
         line = date;
         /* Dad Chat: the kid's name first on the date line, so the two
          * gadgets tell apart at a glance; the date follows when the clock
-         * is set, and the name alone shows until then. */
-        const char *kid = dadchat_display_name(st->name);
+         * is set, and the name alone shows until then. The kid comes
+         * from dadchat_room_self() (node id first, BLE tail fallback),
+         * so it agrees with the pills below. */
+        const char *kid = dadchat_room_person_name(dadchat_room_self(st->name));
         if (kid[0]) {
             snprintf(named, sizeof(named), "%s%s%s", kid, date[0] ? " - " : "", date);
             line = named;
@@ -1430,8 +1417,11 @@ void muse_home_tick(const muse_home_state_t *st)
     /* Dad Chat: the room pills and the replay button, on a kid's gadget
      * only (a token stored, not locked). The kid's own pill is hidden;
      * the replay button shows once a note is stored. Restyled only on
-     * a change, like the date line above. */
-    dadchat_room_t self = dadchat_room_self_from_ble_tail(st->name);
+     * a change, like the date line above. The kid is dadchat_room_self():
+     * the node id first, the BLE tail only as a fallback — on 1.3.2 the
+     * BLE-only rule never mapped on either shipped gadget, so both
+     * buttons stayed hidden. */
+    dadchat_room_t self = dadchat_room_self(st->name);
     s_self = self;
     bool kid = self != DADCHAT_ROOM_NONE;
     bool show_pills = kid && st->token && !s_locked;
