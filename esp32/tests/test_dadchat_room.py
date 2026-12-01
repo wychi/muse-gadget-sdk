@@ -59,7 +59,7 @@ class DadchatRoom(unittest.TestCase):
         voice = (MUSE / "muse_voice.c").read_text()
         self.assertIn("dadchat_room_get()", voice)
         self.assertIn("DADCHAT_ROOM_YOYO", voice)
-        self.assertIn("dadchat_room_self_from_ble_tail(ble.name)", voice)
+        self.assertIn("dadchat_room_self(ble.name)", voice)
         self.assertIn("self == DADCHAT_ROOM_NONE ? DADCHAT_ROOM_YOYO : dadchat_room_get()", voice)
         room_h = (MUSE / "muse_dadchat_room.h").read_text()
         self.assertIn("dadchat_room_t dadchat_room_get(void);", room_h)
@@ -72,6 +72,30 @@ class DadchatRoom(unittest.TestCase):
         cmake = (ROOT / "components/muse/CMakeLists.txt").read_text()
         self.assertIn('"muse_dadchat_room.c"', cmake)
         self.assertIn('"muse_dadchat_room_core.c"', cmake)
+
+    def test_self_comes_from_the_node_id(self):
+        # 1.3.3: the kid comes from the node id first (the identity the
+        # backend already knows), the BLE tail only as a fallback — the
+        # 1.3.2 BLE-only rule never mapped on either shipped gadget.
+        # All three call sites and the standby name must use the one
+        # helper, and main must feed it the node id once identity is
+        # known (and again if a setup commit changes it).
+        core_h = (MUSE / "muse_dadchat_room_core.h").read_text()
+        self.assertIn("dadchat_room_t dadchat_room_self_from_node_id(const char *node_id);", core_h)
+        self.assertIn("void dadchat_room_set_self_node_id(const char *node_id);", core_h)
+        self.assertIn("dadchat_room_t dadchat_room_self(const char *ble_name);", core_h)
+        self.assertIn("const char *dadchat_room_person_name(dadchat_room_t room);", core_h)
+        home = (MUSE / "muse_home.c").read_text()
+        self.assertIn("dadchat_room_self(st->name)", home)
+        self.assertIn("dadchat_room_person_name(dadchat_room_self(st->name))", home)
+        self.assertNotIn("dadchat_room_self_from_ble_tail", home)
+        self.assertNotIn("dadchat_display_name", home)
+        ui = (MUSE / "muse_ui.c").read_text()
+        self.assertIn("dadchat_room_self(bs.name)", ui)
+        glue = (ROOT / "main/muse_glue.c").read_text()
+        self.assertIn("dadchat_room_set_self_node_id(identity_node_id());", glue)
+        app = (ROOT / "main/app.c").read_text()
+        self.assertEqual(app.count("dadchat_room_set_self_node_id(identity_node_id());"), 2)
 
     def test_upload_carries_the_room(self):
         # The upload filename carries the room tag, so the relay can

@@ -2997,7 +2997,7 @@ static void voice_task(void *arg)
          * an upload) is kept for every other board. */
         muse_ble_status_t ble;
         muse_ble_status(&ble);
-        dadchat_room_t self = dadchat_room_self_from_ble_tail(ble.name);
+        dadchat_room_t self = dadchat_room_self(ble.name);
         s_room = synthetic ? DADCHAT_ROOM_YOYO
                            : self == DADCHAT_ROOM_NONE ? DADCHAT_ROOM_YOYO : dadchat_room_get();
         /* A toggled note's opening is in the ring already (a reply's tail skipped). */
