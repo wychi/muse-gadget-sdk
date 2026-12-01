@@ -1013,11 +1013,21 @@ void muse_glue_storage_ready(void) {
     muse_ble_set_name(identity_ble_name());
     /* Dad Chat: identity is known now (identity_init ran just before
      * this), so tell the room core this gadget's node id. The UI
-     * waits on BIT_STORAGE below, so the standby pills, the shrunk
-     * disc and the voice flow all see the node id from the first
+     * waits on BIT_STORAGE below, so the chatroom page, the standby
+     * name and the voice flow all see the node id from the first
      * tick — they no longer depend on the BLE display name alone
      * (on 1.3.2 that name never mapped, hiding all three). */
     dadchat_room_set_self_node_id(identity_node_id());
+    /* 1.3.4: say what the room core got, so a gadget whose pills or
+     * page disagree with its boot log can be told apart from a build
+     * that never pushed the id (the 1.3.3 mystery: node_id and ble
+     * name both right, yet no pills). Readable over USB serial. */
+    {
+        dadchat_room_t dadchat_self = dadchat_room_self(identity_ble_name());
+        const char *dadchat_name = dadchat_room_person_name(dadchat_self);
+        ESP_LOGI("link.dadchat", "room core: node_id=%s ble=%s self=%s", identity_node_id(),
+                 identity_ble_name(), dadchat_name[0] ? dadchat_name : "NONE");
+    }
     xEventGroupSetBits(s_ready, BIT_STORAGE);
 }
 

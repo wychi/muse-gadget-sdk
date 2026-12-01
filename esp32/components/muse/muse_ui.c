@@ -28,6 +28,7 @@
 #include "mg_voice.h"
 #endif
 #if CONFIG_MUSE_LATEST_REPLY
+#include "muse_dadchat_page.h"
 #include "muse_latest_reply.h"
 #endif
 
@@ -53,7 +54,6 @@
 #include "muse_ble.h"
 #include "muse_audio.h"
 #include "muse_board.h"
-#include "muse_dadchat_room_core.h"
 #if CONFIG_MUSE_GADGET_BLE_LIVE_CALL
 #include "muse_call.h"
 #include "muse_subs.h"
@@ -1940,6 +1940,18 @@ static void build_screen(void)
         }
         s_face = lv_tileview_add_tile(s_tv, s_home ? 1 : 0, 0, s_home ? LV_DIR_HOR : LV_DIR_RIGHT);
 #endif
+        if (s_home) {
+            /* Dad Chat (1.3.4): the chatroom picker on its own swipe
+             * page between the face and Settings — off the Main screen,
+             * where the pills never showed. The page is built always;
+             * it hides only the kid's own room, and shows all five
+             * when the kid is unknown (fail open). */
+#if CONFIG_MUSE_LATEST_REPLY
+            muse_dadchat_page_build(s_tv, 3);
+#else
+            muse_dadchat_page_build(s_tv, 2);
+#endif
+        }
         if (s_status) {
             lv_obj_set_scrollbar_mode(s_status, LV_SCROLLBAR_MODE_OFF);
             lv_obj_set_style_bg_color(s_status, lv_color_black(), 0);
@@ -1953,9 +1965,9 @@ static void build_screen(void)
         muse_theme_set_style_bg_color(s_face, lv_color_black(), 0);
         lv_obj_set_style_bg_opa(s_face, LV_OPA_COVER, 0);
 #if CONFIG_MUSE_LATEST_REPLY
-        s_settings = lv_tileview_add_tile(s_tv, s_home ? 3 : 2, 0, LV_DIR_LEFT);
+        s_settings = lv_tileview_add_tile(s_tv, s_home ? 4 : 2, 0, LV_DIR_LEFT);
 #else
-        s_settings = lv_tileview_add_tile(s_tv, s_home ? 2 : 1, 0, LV_DIR_LEFT);
+        s_settings = lv_tileview_add_tile(s_tv, s_home ? 3 : 1, 0, LV_DIR_LEFT);
 #endif
         lv_obj_add_event_cb(s_tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
         face = s_face;
@@ -2749,7 +2761,7 @@ static void build_overlays(void)
 #else
     const int latest = 0;
 #endif
-    s_ndots = s_tv ? latest + (s_home ? 3 : 2) : 0;
+    s_ndots = s_tv ? latest + (s_home ? 4 : 2) : 0;   /* +1 for the Dad Chat page (1.3.4), when the home exists */
     muse_home_geom_t dg;
     muse_home_geom(s_w, s_h, muse_board->round, muse_board->corner_px, &dg);
     for (int i = 0; i < s_ndots; i++) {
@@ -3092,7 +3104,7 @@ static void update_chrome(float now)
         bool locked = muse_passcode_ui_locked_face();   /* locked: no Status, Settings or menus */
         s_swipe_enabled = (!page || !subpage) && !muse_home_holding() && !call && !locked;
         update_tileview_swipe();   /* nor while the screen mic, a volume swipe or a toggled note holds it */
-        int dot = page ? s_ndots - 1 : active == s_face ? s_ndots - 2 : active == s_status ? s_ndots - 3 : 0;
+        int dot = page ? s_ndots - 1 : active == muse_dadchat_page_tile() ? s_ndots - 2 : active == s_face ? s_ndots - 3 : active == s_status ? s_ndots - 4 : 0;
         bool bench = muse_home_bench_shown();   /* the "Bench" mark takes their place */
         int shown = dot * 2 + (page && subpage) + (locked ? 8 : 0) + (bench ? 16 : 0);
         if (shown != s_shown_page) {
@@ -3957,6 +3969,7 @@ static void frame_tick_body(void)
 #if CONFIG_MUSE_LATEST_REPLY
     muse_latest_reply_tick();
 #endif
+    muse_dadchat_page_tick();   /* the chatroom page: restyles on change, logs the gate values */
     update_control_hints(muse_state_mode(NULL));
     if (s_snapshot) {
         s_snapshot = false;
@@ -4226,17 +4239,6 @@ esp_err_t muse_ui_start(void)
     muse_passcode_set_supported(s_home);   /* the passcode lock on the v1.0 home's panels (Settings > Passcode) */
     if (s_home) {
         muse_home_geom(s_w, s_h, muse_board->round, muse_board->corner_px, &s_hg);
-        /* Dad Chat: a kid's gadget gains the room pills under the date
-         * line, so the hold disc shrinks and the Muse row drops (the
-         * avatar's y comes from s_hg.muse_y, so it drops with it). The
-         * kid is dadchat_room_self(): the node id (set in glue's
-         * storage-ready, before the UI starts) first, the BLE name
-         * only as a fallback. */
-        muse_ble_status_t bs;
-        muse_ble_status(&bs);
-        if (dadchat_room_self(bs.name) != DADCHAT_ROOM_NONE) {
-            muse_home_geom_dadchat(&s_hg);
-        }
         s_canvas_px = s_hg.muse_px;
         s_dy = 0;
     }

@@ -54,15 +54,19 @@ class DadchatReplay(unittest.TestCase):
     def test_replay_is_wired_into_playback(self):
         # A pushed family voice note is stored before it plays (the
         # store call sits in audio.play_file's fetched callback, ahead
-        # of the decode), and the standby face offers one replay
-        # button whose tap replays the newest and whose long press
-        # steps to an older one.
+        # of the decode), and the chatroom page (1.3.4, not the standby
+        # face — the pills left it) offers one replay button whose tap
+        # replays the newest and whose long press steps to an older
+        # one.
         app = (MAIN / "app.c").read_text()
         self.assertIn("dadchat_replay_store(", app)
+        page = (MUSE / "muse_dadchat_page.c").read_text()
+        self.assertIn("dadchat_replay_request_latest()", page)
+        self.assertIn("dadchat_replay_request_older()", page)
+        self.assertIn("dadchat_replay_count()", page)
         home = (MUSE / "muse_home.c").read_text()
-        self.assertIn("dadchat_replay_request_latest()", home)
-        self.assertIn("dadchat_replay_request_older()", home)
-        self.assertIn("dadchat_replay_count()", home)
+        self.assertNotIn("dadchat_replay_request_latest()", home)
+        self.assertNotIn("dadchat_replay_request_older()", home)
         voice_h = (MUSE / "muse_voice.h").read_text()
         self.assertIn("void dadchat_replay_request_latest(void);", voice_h)
         self.assertIn("void dadchat_replay_request_older(void);", voice_h)
@@ -96,9 +100,12 @@ class DadchatReplay(unittest.TestCase):
         self.assertIn("matches:", littlefs)
         self.assertIn('$CONFIG{MUSE_DADCHAT_REPLAY_DEPS} == "y"', littlefs)
         # The call sites are gated on the same config, so a build
-        # with the replay off still links.
+        # with the replay off still links. (1.3.4: the replay button
+        # lives on the chatroom page, not the home — its gate moved
+        # with it.)
         self.assertIn("#if CONFIG_MUSE_DADCHAT_REPLAY", app)
-        self.assertIn("#if CONFIG_MUSE_DADCHAT_REPLAY", home)
+        self.assertIn("#if CONFIG_MUSE_DADCHAT_REPLAY", page)
+        self.assertNotIn("#if CONFIG_MUSE_DADCHAT_REPLAY", home)
 
 
 if __name__ == "__main__":

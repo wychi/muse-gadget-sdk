@@ -48,6 +48,7 @@ if(CONFIG_MUSE_ENABLED)
         "muse_voice.c"
         "muse_dadchat_room.c"        # Dad Chat: the picked room, RAM only
         "muse_dadchat_room_core.c"   # its rooms and rules, pure C
+        "muse_dadchat_page.c"        # Dad Chat: the chatroom picker page (1.3.4)
         "muse_adpcm.c"
         "muse_settings.c"
         "muse_text.c"

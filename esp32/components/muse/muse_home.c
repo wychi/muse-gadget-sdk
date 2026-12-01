@@ -75,12 +75,6 @@
 #define SLIDER_SHOW_MS 3000     /* the volume slider closes this long after the last touch */
 #define LOW_BATTERY_WARN 15     /* the battery icon turns red */
 
-/* Dad Chat (Family Radio Phase 2): the room pills' orange, as the
- * design's replay button (§08). The pills themselves take each room's
- * colour from dadchat_room_color(). */
-#define COLOR_REPLAY 0xe8590c
-#define COLOR_PILL_IDLE 0x2a2440   /* an unpicked pill's fill */
-#define COLOR_PILL_TEXT_DARK 0x1a1530   /* text on the group's light fill */
 
 static muse_home_geom_t s_g;
 static int s_w, s_h;
@@ -103,24 +97,6 @@ static int s_line_caps_top;   /* the state line's capitals' top */
 static uint32_t s_line_color = UINT32_MAX;   /* its color as last set (a rebuild resets it) */
 static lv_obj_t *s_state;     /* not set up: "Open Muse app" */
 static bool s_token = true;   /* a device token is stored (the last tick's) */
-
-/* Dad Chat: the room pills under the date line (one per room; the
- * kid's own is hidden by the tick) and the replay button in the
- * bottom strip. Built always, shown only on a kid's gadget. */
-static lv_obj_t *s_pills;
-static lv_obj_t *s_pill[DADCHAT_ROOM_COUNT];
-static lv_obj_t *s_pill_label[DADCHAT_ROOM_COUNT];
-#if CONFIG_MUSE_DADCHAT_REPLAY
-static lv_obj_t *s_replay;
-static lv_obj_t *s_replay_label;
-#endif
-static dadchat_room_t s_self = DADCHAT_ROOM_NONE;   /* this gadget's kid, from the last tick */
-static bool s_pills_shown;
-#if CONFIG_MUSE_DADCHAT_REPLAY
-static bool s_replay_shown;
-#endif
-static dadchat_room_t s_pills_self = DADCHAT_ROOM_NONE;
-static dadchat_room_t s_pills_selected = DADCHAT_ROOM_DEFAULT;
 
 static uint32_t s_caption_version;
 static char s_caption[96];
@@ -229,25 +205,6 @@ void muse_home_geom(int w, int h, bool round, int corner_px, muse_home_geom_t *g
     g->button_x = pr(dx);
 }
 
-/* Dad Chat (Family Radio Phase 2): a kid's gadget gains the room pills
- * under the date line, so the hold disc shrinks and the whole Muse row
- * drops half the row's height, keeping the avatar's ink centered
- * between the pills and the page dots. Called by muse_ui.c right after
- * muse_home_geom, only when the BLE name's tail is one of the kids'
- * (the name is set in glue init, before the UI starts). */
-void muse_home_geom_dadchat(muse_home_geom_t *g)
-{
-    double k = g->short_side / 466.0;
-    int pill_h = pr(32 * k);
-    int pill_gap = pr(6 * k);
-    g->muse_y += (pill_h + pill_gap) / 2;
-    g->button_y = g->muse_y;
-    g->hold_d = pr(184.0 / 466.0 * g->short_side);
-    double d = g->button_d;
-    double dx = g->hold_d / 2.0 + 10 + d / 2.0;
-    if (dx < 164.5 / 466.0 * g->short_side) dx = 164.5 / 466.0 * g->short_side;
-    g->button_x = pr(dx);
-}
 
 /* ---- the top row: Wi-Fi, Bluetooth, battery ----------------------- */
 
@@ -896,46 +853,6 @@ static lv_obj_t *button_disc(lv_obj_t *p, int x, int y, int d, uint32_t color)
 
 static void bench_build(const muse_home_geom_t *g, int lock_top);
 
-/* Dad Chat: a pill's look. The picked room is filled with its colour
- * (the group's light fill takes dark text); an unpicked one is dark
- * with its colour as text and border. */
-static void style_pill(dadchat_room_t room, bool selected)
-{
-    lv_obj_t *pill = s_pill[room];
-    lv_obj_t *label = s_pill_label[room];
-    if (!pill || !label) return;
-    uint32_t color = dadchat_room_color(room);
-    if (selected) {
-        lv_obj_set_style_bg_color(pill, lv_color_hex(color), 0);
-        lv_obj_set_style_border_width(pill, 0, 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(room == DADCHAT_ROOM_GROUP ? COLOR_PILL_TEXT_DARK : 0xffffff), 0);
-    } else {
-        lv_obj_set_style_bg_color(pill, lv_color_hex(COLOR_PILL_IDLE), 0);
-        lv_obj_set_style_border_width(pill, 1, 0);
-        lv_obj_set_style_border_color(pill, lv_color_hex(color), 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
-    }
-}
-
-static void on_pill(lv_event_t *e)
-{
-    if (lv_event_get_code(e) != LV_EVENT_SHORT_CLICKED) return;
-    dadchat_room_t room = (dadchat_room_t)(intptr_t)lv_event_get_user_data(e);
-    dadchat_room_select(room, s_self);   /* the tick restyles from dadchat_room_get() */
-}
-
-#if CONFIG_MUSE_DADCHAT_REPLAY
-static void on_replay(lv_event_t *e)
-{
-    lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_SHORT_CLICKED) {
-        dadchat_replay_request_latest();
-    } else if (code == LV_EVENT_LONG_PRESSED) {
-        dadchat_replay_request_older();
-    }
-}
-#endif
-
 void muse_home_build(lv_obj_t *face, const muse_home_geom_t *g)
 {
     s_g = *g;
@@ -1006,74 +923,6 @@ void muse_home_build(lv_obj_t *face, const muse_home_geom_t *g)
     lv_label_set_text(s_name, "");
     lv_obj_align(s_name, LV_ALIGN_TOP_MID, 0, name_top - muse_type_ink_top(type->date, 'H'));
 
-    /* Dad Chat: the room pills in one row under the date line, and the
-     * replay button in the bottom strip above the page dots. Built
-     * always; the tick shows them only on a kid's gadget with a token
-     * stored, and hides the kid's own pill. The row is centered by the
-     * flex container, so the hidden self pill never leaves a gap. The
-     * replay button sits just below the hold disc, clear of it and of
-     * the dots. */
-    const lv_font_t *pill_font = muse_lang_label_font("悠悠", type->small);
-    int pill_h = pr(32 * k);
-    int pills_top = g->date_top + g->date_caps + pr(6 * k);
-    s_pills = lv_obj_create(s_root);
-    lv_obj_remove_style_all(s_pills);
-    lv_obj_set_size(s_pills, s_w, pill_h);
-    lv_obj_set_flex_flow(s_pills, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(s_pills, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_gap(s_pills, pr(8 * k), 0);
-    lv_obj_set_style_pad_all(s_pills, 0, 0);
-    lv_obj_remove_flag(s_pills, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_align(s_pills, LV_ALIGN_TOP_MID, 0, pills_top);
-    lv_obj_add_flag(s_pills, LV_OBJ_FLAG_HIDDEN);
-    for (int r = 0; r < DADCHAT_ROOM_COUNT; r++) {
-        dadchat_room_t room = (dadchat_room_t)r;
-        const char *label = dadchat_room_pill_label(room);
-        int chars = 0;
-        for (const char *p = label; *p; p++) {
-            if ((*p & 0xC0) != 0x80) chars++;   /* UTF-8 code points, not bytes */
-        }
-        lv_obj_t *pill = lv_obj_create(s_pills);
-        lv_obj_remove_style_all(pill);
-        lv_obj_set_size(pill, pr((16 * chars + 24) * k), pill_h);
-        lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(pill, lv_color_hex(COLOR_PILL_IDLE), 0);
-        lv_obj_remove_flag(pill, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(pill, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(pill, on_pill, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)room);
-        s_pill_label[r] = lv_label_create(pill);
-        lv_obj_set_style_text_font(s_pill_label[r], pill_font, 0);
-        lv_label_set_text(s_pill_label[r], label);
-        lv_obj_align(s_pill_label[r], LV_ALIGN_CENTER, 0, 0);
-        s_pill[r] = pill;
-    }
-#if CONFIG_MUSE_DADCHAT_REPLAY
-    /* The replay button (§08): one wide orange button. A tap replays
-     * the newest stored note; a long press steps the selection one
-     * older (the caption then says who said it and how long ago). */
-    int replay_h = pr(32 * k);
-    int replay_w = pr(250 * k);
-    int disc_bottom = s_h / 2 + g->muse_y + g->hold_d / 2;
-    int replay_top = disc_bottom + pr(2 * k);
-    s_replay = lv_obj_create(s_root);
-    lv_obj_remove_style_all(s_replay);
-    lv_obj_set_size(s_replay, replay_w, replay_h);
-    lv_obj_set_style_radius(s_replay, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_opa(s_replay, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s_replay, lv_color_hex(COLOR_REPLAY), 0);
-    lv_obj_remove_flag(s_replay, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_replay, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_align(s_replay, LV_ALIGN_TOP_MID, 0, replay_top);
-    lv_obj_add_event_cb(s_replay, on_replay, LV_EVENT_SHORT_CLICKED, NULL);
-    lv_obj_add_event_cb(s_replay, on_replay, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_add_flag(s_replay, LV_OBJ_FLAG_HIDDEN);
-    s_replay_label = lv_label_create(s_replay);
-    lv_obj_set_style_text_font(s_replay_label, pill_font, 0);
-    lv_obj_set_style_text_color(s_replay_label, lv_color_hex(COLOR_TEXT), 0);
-    lv_label_set_text(s_replay_label, "重播上一則");   /* no ↻: the device font has no U+21BB */
-    lv_obj_align(s_replay_label, LV_ALIGN_CENTER, 0, 0);
-#endif
 
     /* The hold region: a disc over Muse, clear of both buttons. */
     s_hold = lv_obj_create(face);
@@ -1144,17 +993,6 @@ void muse_home_set_locked(bool locked)
     if (locked) {
         hold_release();
         slider_close();
-    }
-    /* Dad Chat: the pills and the replay button go too; the tick owns
-     * their visibility and restores them on unlock (its show_* checks
-     * include !s_locked, and the caches below force a refresh). */
-    if (locked) {
-        if (s_pills) lv_obj_add_flag(s_pills, LV_OBJ_FLAG_HIDDEN);
-        s_pills_shown = false;
-#if CONFIG_MUSE_DADCHAT_REPLAY
-        if (s_replay) lv_obj_add_flag(s_replay, LV_OBJ_FLAG_HIDDEN);
-        s_replay_shown = false;
-#endif
     }
     /* No Speaker or Call buttons (nothing on it starts a turn or a call), no
      * hold region; the lock glyph instead of the page dots (muse_ui.c). */
@@ -1414,39 +1252,6 @@ void muse_home_tick(const muse_home_state_t *st)
     }
 #endif
 
-    /* Dad Chat: the room pills and the replay button, on a kid's gadget
-     * only (a token stored, not locked). The kid's own pill is hidden;
-     * the replay button shows once a note is stored. Restyled only on
-     * a change, like the date line above. The kid is dadchat_room_self():
-     * the node id first, the BLE tail only as a fallback — on 1.3.2 the
-     * BLE-only rule never mapped on either shipped gadget, so both
-     * buttons stayed hidden. */
-    dadchat_room_t self = dadchat_room_self(st->name);
-    s_self = self;
-    bool kid = self != DADCHAT_ROOM_NONE;
-    bool show_pills = kid && st->token && !s_locked;
-#if CONFIG_MUSE_DADCHAT_REPLAY
-    bool show_replay = show_pills && dadchat_replay_count() > 0;
-#endif
-    if (show_pills != s_pills_shown) {
-        s_pills_shown = show_pills;
-        if (s_pills) lv_obj_set_flag(s_pills, LV_OBJ_FLAG_HIDDEN, !show_pills);
-    }
-#if CONFIG_MUSE_DADCHAT_REPLAY
-    if (show_replay != s_replay_shown) {
-        s_replay_shown = show_replay;
-        if (s_replay) lv_obj_set_flag(s_replay, LV_OBJ_FLAG_HIDDEN, !show_replay);
-    }
-#endif
-    if (show_pills && (self != s_pills_self || dadchat_room_get() != s_pills_selected)) {
-        s_pills_self = self;
-        s_pills_selected = dadchat_room_get();
-        for (int r = 0; r < DADCHAT_ROOM_COUNT; r++) {
-            dadchat_room_t room = (dadchat_room_t)r;
-            if (s_pill[r]) lv_obj_set_flag(s_pill[r], LV_OBJ_FLAG_HIDDEN, !dadchat_room_selectable(room, self));
-            style_pill(room, room == s_pills_selected);
-        }
-    }
 }
 
 static bool status_bench_point(muse_touch_gesture_t *g);

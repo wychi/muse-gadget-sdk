@@ -77,12 +77,14 @@ class DadchatRoom(unittest.TestCase):
         # 1.3.3: the kid comes from the node id first (the identity the
         # backend already knows), the BLE tail only as a fallback — the
         # 1.3.2 BLE-only rule never mapped on either shipped gadget.
-        # All three call sites and the standby name must use the one
-        # helper, and main must feed it the node id once identity is
-        # known (and again if a setup commit changes it).
+        # The standby name (home) and the chatroom page (1.3.4) must use
+        # the one helper, and main must feed it the node id once identity
+        # is known (and again if a setup commit changes it).
         core_h = (MUSE / "muse_dadchat_room_core.h").read_text()
         self.assertIn("dadchat_room_t dadchat_room_self_from_node_id(const char *node_id);", core_h)
         self.assertIn("void dadchat_room_set_self_node_id(const char *node_id);", core_h)
+        self.assertIn("const char *dadchat_room_self_node_id(void);", core_h)
+        self.assertIn("bool dadchat_room_page_visible(dadchat_room_t room, dadchat_room_t self);", core_h)
         self.assertIn("dadchat_room_t dadchat_room_self(const char *ble_name);", core_h)
         self.assertIn("const char *dadchat_room_person_name(dadchat_room_t room);", core_h)
         home = (MUSE / "muse_home.c").read_text()
@@ -90,12 +92,51 @@ class DadchatRoom(unittest.TestCase):
         self.assertIn("dadchat_room_person_name(dadchat_room_self(st->name))", home)
         self.assertNotIn("dadchat_room_self_from_ble_tail", home)
         self.assertNotIn("dadchat_display_name", home)
+        # 1.3.4: the picker left the home — the pills, the shrink and
+        # the home's replay button are gone, and the page module owns
+        # the identity call now.
+        self.assertNotIn("s_pills", home)
+        self.assertNotIn("s_replay", home)
+        self.assertNotIn("muse_home_geom_dadchat", home)
+        page = (MUSE / "muse_dadchat_page.c").read_text()
+        self.assertIn("dadchat_room_self(bs.name)", page)
+        self.assertIn("dadchat_room_page_visible(room, self)", page)
+        self.assertIn("dadchat_room_self_node_id()", page)
         ui = (MUSE / "muse_ui.c").read_text()
-        self.assertIn("dadchat_room_self(bs.name)", ui)
+        self.assertNotIn("dadchat_room_self(bs.name)", ui)
+        self.assertNotIn("muse_home_geom_dadchat", ui)
         glue = (ROOT / "main/muse_glue.c").read_text()
         self.assertIn("dadchat_room_set_self_node_id(identity_node_id());", glue)
+        self.assertIn('"link.dadchat", "room core: node_id=%s ble=%s self=%s"', glue)
         app = (ROOT / "main/app.c").read_text()
         self.assertEqual(app.count("dadchat_room_set_self_node_id(identity_node_id());"), 2)
+
+    def test_dadchat_page_134(self):
+        # 1.3.4: the room picker lives on its own swipe page between the
+        # face and Settings — not on the Main screen. The page is built
+        # always, shows all five rooms when the kid is unknown (fail
+        # open), hides only the kid's own room, gates replay on a stored
+        # note, and prints the resolved identity on a diagnostic line
+        # plus the gate values to the serial log on change.
+        cmake = (ROOT / "components/muse/CMakeLists.txt").read_text()
+        self.assertIn('"muse_dadchat_page.c"', cmake)
+        ui = (MUSE / "muse_ui.c").read_text()
+        self.assertIn("muse_dadchat_page_build(s_tv, 3);", ui)
+        self.assertIn("muse_dadchat_page_build(s_tv, 2);", ui)
+        self.assertIn("muse_dadchat_page_tick();", ui)
+        self.assertIn("muse_dadchat_page_tile()", ui)
+        self.assertIn("s_home ? 4 : 2", ui)  # settings column, with the page
+        self.assertIn("s_home ? 3 : 1", ui)
+        self.assertIn("latest + (s_home ? 4 : 2)", ui)  # five dots
+        page = (MUSE / "muse_dadchat_page.c").read_text()
+        self.assertIn("dadchat_room_pill_label(room)", page)
+        self.assertIn("dadchat_replay_count()", page)
+        self.assertIn("dadchat_replay_request_latest()", page)
+        self.assertIn("dadchat_replay_request_older()", page)
+        self.assertIn("未認出", page)
+        self.assertIn('"dadchat", "page: self=%s node=%s ble=%s token=%d locked=%d room=%s replay=%d"', page)
+        home_h = (MUSE / "muse_home.h").read_text()
+        self.assertNotIn("muse_home_geom_dadchat", home_h)
 
     def test_upload_carries_the_room(self):
         # The upload filename carries the room tag, so the relay can
