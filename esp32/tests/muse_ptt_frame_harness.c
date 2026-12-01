@@ -46,6 +46,7 @@ static bool update_sleep(void) { return false; }
 static atomic_bool s_ask_shown;   /* the update card on show (muse_ui.c): cleared where a frame covers it */
 static void passcode_rules_tick(void) {}     /* test_muse_passcode */
 static void passcode_screens_tick(void) {}
+static void muse_dadchat_page_tick(void) {}   /* the chatroom page (1.3.4): restyles on change */
 static void muse_home_bench_tick(void) {}   /* the "Bench" mark */
 static bool image_held_off(void) { return false; }
 static void update_chrome(float now) { (void)now; }

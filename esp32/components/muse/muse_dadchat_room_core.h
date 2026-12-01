@@ -102,11 +102,22 @@ dadchat_room_t dadchat_room_self_from_node_id(const char *node_id);
  * The id is copied; NULL clears it. */
 void dadchat_room_set_self_node_id(const char *node_id);
 
+/* The node id main pushed in ("" until then): the identity the
+ * backend knows. The chatroom page's diagnostic line shows it, so a
+ * gadget that never resolves a kid still says what it is. */
+const char *dadchat_room_self_node_id(void);
+
+/* Whether a room gets a button on the chatroom page. Fail open: a
+ * gadget whose kid is unknown (NONE) shows every room, so picking
+ * still works and the diagnostic line — not a missing page — says
+ * what went wrong. A known kid never sees their own room. */
+bool dadchat_room_page_visible(dadchat_room_t room, dadchat_room_t self);
+
 /* Which kid this gadget is: the stored node id first, the BLE
  * name's tail as a fallback. DADCHAT_ROOM_NONE only when neither
- * names one of the kids. Every Dad Chat call site (the home tick,
- * the home geometry, the voice flow) must use this one helper, so
- * they can never disagree about who this gadget belongs to. */
+ * names one of the kids. Every Dad Chat call site (the chatroom
+ * page, the standby name, the voice flow) must use this one helper,
+ * so they can never disagree about who this gadget belongs to. */
 dadchat_room_t dadchat_room_self(const char *ble_name);
 
 /* The kid's name for the standby date line ("Youbang" / "Youshi"),

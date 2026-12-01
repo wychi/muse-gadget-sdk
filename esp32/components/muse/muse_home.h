@@ -64,12 +64,6 @@ typedef struct {
 /* Computes the layout for w x h (round or with corner_px corners). */
 void muse_home_geom(int w, int h, bool round, int corner_px, muse_home_geom_t *g);
 
-/* Dad Chat (Family Radio Phase 2): adjusts a computed layout for a
- * kid's gadget, whose standby face gains the room pills under the date
- * line — the hold disc shrinks and the Muse row drops half the row's
- * height. Called right after muse_home_geom, only for a kid gadget. */
-void muse_home_geom_dadchat(muse_home_geom_t *g);
-
 /* Builds the home's chrome on the face tile (Muse itself is muse_ui.c's). */
 void muse_home_build(lv_obj_t *face, const muse_home_geom_t *g);
 
