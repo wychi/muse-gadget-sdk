@@ -111,23 +111,30 @@ class DadchatRoom(unittest.TestCase):
         app = (ROOT / "main/app.c").read_text()
         self.assertEqual(app.count("dadchat_room_set_self_node_id(identity_node_id());"), 2)
 
-    def test_dadchat_page_134(self):
-        # 1.3.4: the room picker lives on its own swipe page between the
-        # face and Settings — not on the Main screen. The page is built
-        # always, shows all five rooms when the kid is unknown (fail
-        # open), hides only the kid's own room, gates replay on a stored
-        # note, and prints the resolved identity on a diagnostic line
-        # plus the gate values to the serial log on change.
+    def test_dadchat_page_135(self):
+        # 1.3.5: the room picker lives on its own swipe page between the
+        # face and Settings — not on the Main screen — and the page is
+        # registered UNCONDITIONALLY: 1.3.4 built it only inside
+        # `if (s_home)`, and s_home is false on the s3 Wi-Fi profile, so
+        # the page never existed there. One layout owner (muse_ui_pages)
+        # and one pager (build_pager) replace the hardcoded columns; the
+        # page shows all five rooms when the kid is unknown (fail open),
+        # hides only the kid's own room, gates replay on a stored note,
+        # and prints the resolved identity on a diagnostic line plus the
+        # gate values to the serial log on change. The behaviour is
+        # pinned by tests/test_dadchat_page_device.py, which runs the
+        # pager with the device profile (MUSE_HOME_UI=0).
         cmake = (ROOT / "components/muse/CMakeLists.txt").read_text()
         self.assertIn('"muse_dadchat_page.c"', cmake)
         ui = (MUSE / "muse_ui.c").read_text()
-        self.assertIn("muse_dadchat_page_build(s_tv, 3);", ui)
-        self.assertIn("muse_dadchat_page_build(s_tv, 2);", ui)
+        self.assertIn("muse_dadchat_page_build(s_tv, pg.dadchat);", ui)
+        self.assertEqual(ui.count("muse_dadchat_page_build("), 1)  # one call, every profile
+        self.assertNotIn("muse_dadchat_page_build(s_tv, 3);", ui)  # 1.3.4's hardcoded columns
+        self.assertNotIn("muse_dadchat_page_build(s_tv, 2);", ui)
+        self.assertIn("muse_ui_pages(&pg);", ui)
+        self.assertIn("latest + (s_home ? 4 : 3)", ui)  # dots: latest + home's 4 / face path's 3
         self.assertIn("muse_dadchat_page_tick();", ui)
         self.assertIn("muse_dadchat_page_tile()", ui)
-        self.assertIn("s_home ? 4 : 2", ui)  # settings column, with the page
-        self.assertIn("s_home ? 3 : 1", ui)
-        self.assertIn("latest + (s_home ? 4 : 2)", ui)  # five dots
         page = (MUSE / "muse_dadchat_page.c").read_text()
         self.assertIn("dadchat_room_pill_label(room)", page)
         self.assertIn("dadchat_replay_count()", page)
