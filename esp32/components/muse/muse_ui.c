@@ -27,8 +27,8 @@
 #include "muse_local_press.h"   /* the update prompt's Confirm */
 #include "mg_voice.h"
 #endif
+#include "muse_dadchat_page.h"   /* the chatroom page: registered on every profile (1.3.5) */
 #if CONFIG_MUSE_LATEST_REPLY
-#include "muse_dadchat_page.h"
 #include "muse_latest_reply.h"
 #endif
 
@@ -40,6 +40,7 @@
 #include <stdlib.h>
 #include <stdatomic.h>
 #include <string.h>
+#include <time.h>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -54,6 +55,8 @@
 #include "muse_ble.h"
 #include "muse_audio.h"
 #include "muse_board.h"
+#include "muse_clock.h"
+#include "muse_dadchat_room_core.h"
 #if CONFIG_MUSE_GADGET_BLE_LIVE_CALL
 #include "muse_call.h"
 #include "muse_subs.h"
@@ -239,8 +242,9 @@ bool muse_ui_volume_swiping(void)
 static lv_obj_t *s_settings;
 static lv_obj_t *s_status;     /* the Status page, one swipe right of the home */
 /* Page dots, at most: the latest reply (CONFIG_MUSE_LATEST_REPLY), Status
- * (the v1.0 home), the face or home, Settings; s_ndots of them are made. */
-#define PAGE_DOTS 4
+ * (the v1.0 home), the face or home, the Dad Chat page, Settings; s_ndots
+ * of them are made. */
+#define PAGE_DOTS 5
 static lv_obj_t *s_dots[PAGE_DOTS];
 static int s_ndots;
 /* The v1.0 home: the reference layout on every full-layout touch
@@ -1906,6 +1910,135 @@ static lv_obj_t *s_listen_icon;   /* status line: "Hey Muse" listening is on */
 static int s_shown_listen = -1;   /* 0 hidden, 1 on but paused, 2 listening */
 #endif
 
+/* The swipe pager's columns: Latest reply, Status (the v1.0 home
+ * only), the face or home, the Dad Chat page, Settings. -1 when the
+ * page does not exist. One function owns the layout, so the tile
+ * registration and the dots can never disagree about it again.
+ * The Dad Chat page is registered on EVERY profile (1.3.5): 1.3.4
+ * built it only inside `if (s_home)`, and s_home is false on the
+ * s3 Wi-Fi profile, so the page never existed there and the pager
+ * counted only three pages — while the host tests, where the home
+ * exists, all passed. */
+typedef struct {
+    int latest;
+    int status;
+    int face;
+    int dadchat;
+    int settings;
+    int ndots;
+} muse_ui_pages_t;
+
+static void muse_ui_pages(muse_ui_pages_t *out)
+{
+#if CONFIG_MUSE_LATEST_REPLY
+    const int latest = 1;
+#else
+    const int latest = 0;
+#endif
+    out->latest = latest ? 0 : -1;
+    out->status = s_home ? (latest ? 1 : 0) : -1;
+    out->face = s_home ? (latest ? 2 : 1) : (latest ? 1 : 0);
+    out->dadchat = s_home ? (latest ? 3 : 2) : (latest ? 2 : 1);
+    out->settings = s_home ? (latest ? 4 : 3) : (latest ? 3 : 2);
+    out->ndots = latest + (s_home ? 4 : 3);
+}
+
+/* The face name line for a paired gadget without the v1.0 home: the
+ * kid's name and the date ("Youbang - Fri Dec 4"), the name alone
+ * until the clock is set, or the diagnostic state when the kid is
+ * unknown ("未認出 - 424b98"). The home's date line says the same
+ * (muse_home.c); the face has no home, so this line is the only
+ * place the name shows. Pure over its inputs, so the host tests
+ * can pin it. */
+static void muse_ui_face_name(char *out, size_t cap, dadchat_room_t self, const char *node, bool synced,
+                              const char *date)
+{
+    const char *kid = dadchat_room_person_name(self);
+    if (kid[0]) {
+        if (synced && date && date[0]) {
+            snprintf(out, cap, "%s - %s", kid, date);
+        } else {
+            snprintf(out, cap, "%s", kid);
+        }
+        return;
+    }
+    /* Unknown kid: the node id's tail names the unit, so the screen
+     * still says which gadget this is instead of going blank. */
+    size_t n = node ? strlen(node) : 0;
+    const char *tail = node;
+    if (n > 6) {
+        tail = node + n - 6;
+    }
+    if (node && node[0]) {
+        snprintf(out, cap, "未認出 - %s", tail);
+    } else {
+        snprintf(out, cap, "未認出");
+    }
+}
+
+/* The swipe pager: Latest reply, Status (home only), the face or
+ * home, the Dad Chat page, Settings. Extracted from build_screen
+ * so the host tests can run it against the device profile. */
+static void build_pager(lv_obj_t *scr, lv_obj_t **face_out)
+{
+    muse_ui_pages_t pg;
+    muse_ui_pages(&pg);
+    /* Swipe left from Muse for settings. */
+    s_tv = lv_tileview_create(scr);
+    muse_theme_set_style_bg_color(s_tv, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_tv, LV_OPA_COVER, 0);
+    lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
+    bool left_pages = s_home;   /* pages left of the face or home */
+#if CONFIG_MUSE_LATEST_REPLY
+    /* The latest reply first (column 0, muse_latest_reply.c); on the v1.0
+     * home, Status between it and the home. */
+    muse_latest_reply_build(s_tv, caption_font_for);
+    left_pages = true;
+    if (pg.status >= 0) {
+        s_status = lv_tileview_add_tile(s_tv, pg.status, 0, LV_DIR_HOR);
+    }
+    s_face = lv_tileview_add_tile(s_tv, pg.face, 0, LV_DIR_HOR);
+#else
+    if (pg.status >= 0) {
+        /* Status <- swipe right - home - swipe left -> Settings. */
+        s_status = lv_tileview_add_tile(s_tv, pg.status, 0, LV_DIR_RIGHT);
+    }
+    s_face = lv_tileview_add_tile(s_tv, pg.face, 0, s_home ? LV_DIR_HOR : LV_DIR_RIGHT);
+#endif
+    /* Dad Chat (1.3.5): the chatroom page is registered on every
+     * profile, not only the v1.0 home — see muse_ui_pages. The page
+     * itself hides only the kid's own room, and shows all five when
+     * the kid is unknown (fail open). */
+    muse_dadchat_page_build(s_tv, pg.dadchat);
+    if (s_status) {
+        lv_obj_set_scrollbar_mode(s_status, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_style_bg_color(s_status, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(s_status, LV_OPA_COVER, 0);
+    }
+    /* It never scrolls, but LVGL would size its scrollbars from all its
+     * children every time it draws any part of it. */
+    lv_obj_set_scrollbar_mode(s_face, LV_SCROLLBAR_MODE_OFF);
+    /* Match the avatar's black canvas; the tile's theme background otherwise
+     * shows as a different-coloured square around the character. */
+    muse_theme_set_style_bg_color(s_face, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_face, LV_OPA_COVER, 0);
+    s_settings = lv_tileview_add_tile(s_tv, pg.settings, 0, LV_DIR_LEFT);
+    lv_obj_add_event_cb(s_tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    *face_out = s_face;
+    if (left_pages) {
+        lv_obj_update_layout(s_tv);
+        lv_tileview_set_tile(s_tv, s_face, LV_ANIM_OFF);   /* the face or home, between the pages left of it and Settings */
+    }
+    if (muse_board->audio_init && !s_home) {
+        /* Horizontal drags chain to the tileview; vertical drags belong
+         * to volume rather than scrolling the avatar's children. The v1.0
+         * home keeps its own touch contract (its holds and swipes): no
+         * volume swipe there. */
+        lv_obj_remove_flag(*face_out, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(*face_out, on_volume_swipe, LV_EVENT_ALL, NULL);
+    }
+}
+
 static void build_screen(void)
 {
 #if CONFIG_MUSE_LATIN_FONT
@@ -1919,70 +2052,7 @@ static void build_screen(void)
     lv_obj_t *face = scr;
     if (muse_board->touch) {
         /* Swipe left from Muse for settings. */
-        s_tv = lv_tileview_create(scr);
-        muse_theme_set_style_bg_color(s_tv, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(s_tv, LV_OPA_COVER, 0);
-        lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
-        bool left_pages = s_home;   /* pages left of the face or home */
-#if CONFIG_MUSE_LATEST_REPLY
-        /* The latest reply first (column 0, muse_latest_reply.c); on the v1.0
-         * home, Status between it and the home. */
-        muse_latest_reply_build(s_tv, caption_font_for);
-        left_pages = true;
-        if (s_home) {
-            s_status = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
-        }
-        s_face = lv_tileview_add_tile(s_tv, s_home ? 2 : 1, 0, LV_DIR_HOR);
-#else
-        if (s_home) {
-            /* Status <- swipe right - home - swipe left -> Settings. */
-            s_status = lv_tileview_add_tile(s_tv, 0, 0, LV_DIR_RIGHT);
-        }
-        s_face = lv_tileview_add_tile(s_tv, s_home ? 1 : 0, 0, s_home ? LV_DIR_HOR : LV_DIR_RIGHT);
-#endif
-        if (s_home) {
-            /* Dad Chat (1.3.4): the chatroom picker on its own swipe
-             * page between the face and Settings — off the Main screen,
-             * where the pills never showed. The page is built always;
-             * it hides only the kid's own room, and shows all five
-             * when the kid is unknown (fail open). */
-#if CONFIG_MUSE_LATEST_REPLY
-            muse_dadchat_page_build(s_tv, 3);
-#else
-            muse_dadchat_page_build(s_tv, 2);
-#endif
-        }
-        if (s_status) {
-            lv_obj_set_scrollbar_mode(s_status, LV_SCROLLBAR_MODE_OFF);
-            lv_obj_set_style_bg_color(s_status, lv_color_black(), 0);
-            lv_obj_set_style_bg_opa(s_status, LV_OPA_COVER, 0);
-        }
-        /* It never scrolls, but LVGL would size its scrollbars from all its
-         * children every time it draws any part of it. */
-        lv_obj_set_scrollbar_mode(s_face, LV_SCROLLBAR_MODE_OFF);
-        /* Match the avatar's black canvas; the tile's theme background otherwise
-         * shows as a different-coloured square around the character. */
-        muse_theme_set_style_bg_color(s_face, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(s_face, LV_OPA_COVER, 0);
-#if CONFIG_MUSE_LATEST_REPLY
-        s_settings = lv_tileview_add_tile(s_tv, s_home ? 4 : 2, 0, LV_DIR_LEFT);
-#else
-        s_settings = lv_tileview_add_tile(s_tv, s_home ? 3 : 1, 0, LV_DIR_LEFT);
-#endif
-        lv_obj_add_event_cb(s_tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
-        face = s_face;
-        if (left_pages) {
-            lv_obj_update_layout(s_tv);
-            lv_tileview_set_tile(s_tv, s_face, LV_ANIM_OFF);   /* the face or home, between the pages left of it and Settings */
-        }
-        if (muse_board->audio_init && !s_home) {
-            /* Horizontal drags chain to the tileview; vertical drags belong
-             * to volume rather than scrolling the avatar's children. The v1.0
-             * home keeps its own touch contract (its holds and swipes): no
-             * volume swipe there. */
-            lv_obj_remove_flag(face, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_add_event_cb(face, on_volume_swipe, LV_EVENT_ALL, NULL);
-        }
+        build_pager(scr, &face);
     }
 
     if (s_home) {
@@ -2754,14 +2824,12 @@ static void build_overlays(void)
     build_volume_hint();
 
     /* Page dots: Status, home, Settings on the v1.0 home; else face, Settings;
-     * the latest reply's first (CONFIG_MUSE_LATEST_REPLY). Sized and placed
-     * 8 px on a 20 px pitch at 466. */
-#if CONFIG_MUSE_LATEST_REPLY
-    const int latest = 1;
-#else
-    const int latest = 0;
-#endif
-    s_ndots = s_tv ? latest + (s_home ? 4 : 2) : 0;   /* +1 for the Dad Chat page (1.3.4), when the home exists */
+     * the latest reply's first (CONFIG_MUSE_LATEST_REPLY); the Dad Chat page
+     * on every profile (muse_ui_pages). Sized and placed 8 px on a 20 px
+     * pitch at 466. */
+    muse_ui_pages_t pg;
+    muse_ui_pages(&pg);
+    s_ndots = s_tv ? pg.ndots : 0;
     muse_home_geom_t dg;
     muse_home_geom(s_w, s_h, muse_board->round, muse_board->corner_px, &dg);
     for (int i = 0; i < s_ndots; i++) {
@@ -3228,20 +3296,45 @@ static void update_chrome(float now)
      * than a head that ends in dots before it gets there. */
     const lv_font_t *name_font = s_small ? &lv_font_unscii_8 : &lv_font_unscii_16;
     int name_cw = lv_font_get_glyph_width(name_font, 'M', ' ');
-    const char *shown = paired ? "" : b.name;
+    /* Paired, without the v1.0 home: the face's name line says which
+     * kid this gadget belongs to (1.3.5, muse_ui_face_name). Before,
+     * it went blank on pairing and the name never showed on the s3
+     * profile. On the home the line is hidden and the home's own
+     * date line says it (muse_home.c). */
+    char dadchat_name[48] = "";
+    bool dadchat_shown = false;
+    if (paired && !s_home) {
+        struct tm tm;
+        bool synced = muse_clock_local(&tm);
+        char date[32] = "";
+        if (synced) {
+            strftime(date, sizeof(date), "%a %b %e", &tm);
+            /* "%e" pads single days with a space: "Oct  8" -> "Oct 8". */
+            char *dbl = strstr(date, "  ");
+            if (dbl) memmove(dbl, dbl + 1, strlen(dbl));
+        }
+        muse_ui_face_name(dadchat_name, sizeof(dadchat_name), dadchat_room_self(b.name),
+                          dadchat_room_self_node_id(), synced, date);
+        dadchat_shown = true;
+    }
+    const char *shown = paired ? dadchat_name : b.name;
 #if CONFIG_MUSE_GADGET_BLE_LIVE_CALL
     if (muse_call_active()) shown = "";   /* the call's pill has its place */
 #endif
 #if LV_USE_SNAPSHOT
     if (!paired && s_bench_demo) shown = "MuseGadget-DEMO";
 #endif
-    if (name_cw > 0 && (int)strlen(shown) * name_cw > (muse_board->rim_controls ? 280 : s_w)) {
+    if (!dadchat_shown && name_cw > 0 && (int)strlen(shown) * name_cw > (muse_board->rim_controls ? 280 : s_w)) {
         const char *tail = strrchr(shown, '-');
         if (tail && tail[1]) {
             shown = tail + 1;
         }
     }
     if (strcmp(shown, lv_label_get_text(s_name_lbl)) != 0) {
+        /* The diagnostic's CJK needs the language font; a Latin
+         * name keeps the plain one (muse_lang_label_font returns
+         * it unchanged for Latin text). */
+        lv_obj_set_style_text_font(s_name_lbl, muse_lang_label_font(shown, name_font), 0);
         lv_label_set_text(s_name_lbl, shown);
     }
 

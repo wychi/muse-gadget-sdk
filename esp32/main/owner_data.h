@@ -51,7 +51,7 @@ bool owner_data_forget(const char *why);
  * last run left marked starts again. */
 void owner_data_resume(void);
 
-#if CONFIG_MUSE_AVATAR_SYNC && !CONFIG_MUSE_WASM_APPS
+#if !CONFIG_MUSE_WASM_APPS
 /* True while "files" is being erased: the avatar doesn't mount it meanwhile. */
 bool owner_data_files_busy(void);
 #endif

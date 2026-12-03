@@ -2557,8 +2557,6 @@ static void send_device_bootlog(
     queue_result(session_generation, request_id, result);
 }
 #endif
-}
-#endif
 
 extern "C" cJSON *noise_ctrl_device_health_json(bool for_bug_report) {
     char wifi_ssid[sizeof(s_wifi_ssid)];

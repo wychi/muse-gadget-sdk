@@ -71,7 +71,7 @@ static atomic_flag s_running = ATOMIC_FLAG_INIT;
 #ifdef QUEUE_OWNED
 static const char *_Atomic s_why;              /* the last forget's, for the queue's log */
 #endif
-#ifdef FILES_AT_BOOT
+#if !CONFIG_MUSE_WASM_APPS
 static atomic_bool s_files_busy;
 #endif
 
@@ -278,7 +278,7 @@ void owner_data_resume(void)
     start(ask);
 }
 
-#ifdef FILES_AT_BOOT
+#if !CONFIG_MUSE_WASM_APPS
 bool owner_data_files_busy(void)
 {
     return atomic_load(&s_files_busy);

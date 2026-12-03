@@ -28,6 +28,12 @@
  * the 30-min window, replay storage and the Yo-yo live-only rule are
  * unchanged (muse_dadchat_room.c, muse_voice.c).
  *
+ * 1.3.5 — the pager registers this page on every profile
+ * (muse_ui_pages/build_pager in muse_ui.c). 1.3.4 had it behind
+ * `if (s_home)`, which is false on the s3 Wi-Fi profile (the v1.0
+ * home only exists with BLE gadget audio), so the page never
+ * existed there and the pager counted only three pages.
+ *
  * LVGL-task-only, like the rest of the UI.
  */
 
