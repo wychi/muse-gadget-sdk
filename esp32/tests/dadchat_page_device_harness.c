@@ -26,6 +26,8 @@
 #include "muse_home_ui.h"   /* MUSE_HOME_UI: the staged sdkconfig's BLE_AUDIO */
 #include "muse_board.h"
 #include "muse_dadchat_page.h"
+#include "muse_pomodoro_page.h"
+#include "muse_clock.h"
 #include "muse_dadchat_room.h"
 #include "muse_dadchat_room_core.h"
 #include "muse_lang.h"
@@ -230,6 +232,108 @@ void *lv_event_get_user_data(lv_event_t *e)
     return NULL;
 }
 
+/* The Pomodoro page's surface (1.3.6): arc, placement, clock, NVS.
+ * NVS reads fail (empty basket), writes succeed and vanish. */
+lv_obj_t *lv_arc_create(lv_obj_t *parent)
+{
+    (void)parent;
+    return new_obj();
+}
+void lv_arc_set_bg_angles(lv_obj_t *o, int a, int b) { (void)o; (void)a; (void)b; }
+void lv_arc_set_rotation(lv_obj_t *o, int r) { (void)o; (void)r; }
+void lv_arc_set_range(lv_obj_t *o, int a, int b) { (void)o; (void)a; (void)b; }
+void lv_arc_set_value(lv_obj_t *o, int v) { (void)o; (void)v; }
+void lv_obj_remove_style(lv_obj_t *o, void *s, lv_style_selector_t sel)
+{
+    (void)o;
+    (void)s;
+    (void)sel;
+}
+void lv_obj_set_pos(lv_obj_t *o, int x, int y) { (void)o; (void)x; (void)y; }
+void lv_obj_set_style_arc_width(lv_obj_t *o, int w, lv_style_selector_t sel)
+{
+    (void)o;
+    (void)w;
+    (void)sel;
+}
+void lv_obj_set_style_arc_color(lv_obj_t *o, lv_color_t c, lv_style_selector_t sel)
+{
+    (void)o;
+    (void)c;
+    (void)sel;
+}
+void lv_obj_set_style_arc_rounded(lv_obj_t *o, bool r, lv_style_selector_t sel)
+{
+    (void)o;
+    (void)r;
+    (void)sel;
+}
+int64_t esp_timer_get_time(void)
+{
+    return 0;
+}
+esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *out)
+{
+    (void)name;
+    (void)mode;
+    *out = NULL;
+    return ESP_OK;
+}
+esp_err_t nvs_get_i32(nvs_handle_t n, const char *k, int32_t *out)
+{
+    (void)n; (void)k; (void)out;
+    return ESP_FAIL;
+}
+esp_err_t nvs_get_u16(nvs_handle_t n, const char *k, uint16_t *out)
+{
+    (void)n; (void)k; (void)out;
+    return ESP_FAIL;
+}
+esp_err_t nvs_get_u8(nvs_handle_t n, const char *k, uint8_t *out)
+{
+    (void)n; (void)k; (void)out;
+    return ESP_FAIL;
+}
+esp_err_t nvs_get_u32(nvs_handle_t n, const char *k, uint32_t *out)
+{
+    (void)n; (void)k; (void)out;
+    return ESP_FAIL;
+}
+esp_err_t nvs_set_i32(nvs_handle_t n, const char *k, int32_t v)
+{
+    (void)n; (void)k; (void)v;
+    return ESP_OK;
+}
+esp_err_t nvs_set_u16(nvs_handle_t n, const char *k, uint16_t v)
+{
+    (void)n; (void)k; (void)v;
+    return ESP_OK;
+}
+esp_err_t nvs_set_u8(nvs_handle_t n, const char *k, uint8_t v)
+{
+    (void)n; (void)k; (void)v;
+    return ESP_OK;
+}
+esp_err_t nvs_set_u32(nvs_handle_t n, const char *k, uint32_t v)
+{
+    (void)n; (void)k; (void)v;
+    return ESP_OK;
+}
+esp_err_t nvs_commit(nvs_handle_t n)
+{
+    (void)n;
+    return ESP_OK;
+}
+void nvs_close(nvs_handle_t n)
+{
+    (void)n;
+}
+bool muse_clock_local(struct tm *out)
+{
+    (void)out;
+    return false;   /* clock never set: the basket must not roll over */
+}
+
 /* The latest reply's tile, as the real build registers it: column 0. */
 void muse_latest_reply_build(lv_obj_t *tv, muse_latest_reply_font_t font_for)
 {
@@ -300,22 +404,24 @@ int main(void)
     muse_ui_pages_t pg;
     muse_ui_pages(&pg);
 
-    /* The layout this profile builds: the Dad Chat page exists on
-     * every profile, and the dots count it. */
+    /* The layout this profile builds: the Dad Chat page and the
+     * Pomodoro page (1.3.6) exist on every profile, and the dots
+     * count them. */
 #if CONFIG_MUSE_LATEST_REPLY
 #if MUSE_HOME_UI
-    assert(pg.status == 1 && pg.face == 2 && pg.dadchat == 3 && pg.settings == 4 && pg.ndots == 5);
+    assert(pg.status == 1 && pg.face == 2 && pg.dadchat == 3 && pg.pomodoro == 4 && pg.settings == 5 && pg.ndots == 6);
 #else
-    assert(pg.status == -1 && pg.face == 1 && pg.dadchat == 2 && pg.settings == 3 && pg.ndots == 4);
+    assert(pg.status == -1 && pg.face == 1 && pg.dadchat == 2 && pg.pomodoro == 3 && pg.settings == 4 && pg.ndots == 5);
 #endif
 #else
 #if MUSE_HOME_UI
-    assert(pg.status == 0 && pg.face == 1 && pg.dadchat == 2 && pg.settings == 3 && pg.ndots == 4);
+    assert(pg.status == 0 && pg.face == 1 && pg.dadchat == 2 && pg.pomodoro == 3 && pg.settings == 4 && pg.ndots == 5);
 #else
-    assert(pg.status == -1 && pg.face == 0 && pg.dadchat == 1 && pg.settings == 2 && pg.ndots == 3);
+    assert(pg.status == -1 && pg.face == 0 && pg.dadchat == 1 && pg.pomodoro == 2 && pg.settings == 3 && pg.ndots == 4);
 #endif
 #endif
     assert(pg.dadchat >= 0);
+    assert(pg.pomodoro == pg.dadchat + 1);
 
     /* The real pager, run: the page tile must be registered, at the
      * column the layout says, and the recorded columns in build
@@ -333,8 +439,22 @@ int main(void)
         }
     }
     assert(page_col == pg.dadchat);
+    /* The Pomodoro page (1.3.6): registered likewise, one column
+     * right of the chatroom, idle until a kid picks a length, and
+     * its tick runs clean on the device profile. */
+    lv_obj_t *pomo = muse_pomodoro_page_tile();
+    assert(pomo != NULL);
+    int pomo_col = -1;
+    for (int i = 0; i < tile_count; i++) {
+        if (tile_records[i] == pomo) {
+            pomo_col = tile_cols[i];
+        }
+    }
+    assert(pomo_col == pg.pomodoro);
+    assert(!muse_pomodoro_page_active());
+    muse_pomodoro_page_tick();
     assert(tile_count == pg.ndots);
-    int expect[5];
+    int expect[6];
     int n = 0;
     if (pg.latest >= 0) {
         expect[n++] = pg.latest;
@@ -344,6 +464,7 @@ int main(void)
     }
     expect[n++] = pg.face;
     expect[n++] = pg.dadchat;
+    expect[n++] = pg.pomodoro;
     expect[n++] = pg.settings;
     assert(n == pg.ndots);
     for (int i = 0; i < n; i++) {
@@ -365,7 +486,7 @@ int main(void)
     muse_ui_face_name(name, sizeof(name), DADCHAT_ROOM_NONE, "", false, "");
     assert(strcmp(name, "未認出") == 0);
 
-    printf("dadchat-page-device: ok home=%d latest=%d ndots=%d dadchat_col=%d\n", MUSE_HOME_UI,
-           CONFIG_MUSE_LATEST_REPLY, pg.ndots, page_col);
+    printf("dadchat-page-device: ok home=%d latest=%d ndots=%d dadchat_col=%d pomodoro_col=%d\n",
+           MUSE_HOME_UI, CONFIG_MUSE_LATEST_REPLY, pg.ndots, page_col, pomo_col);
     return 0;
 }

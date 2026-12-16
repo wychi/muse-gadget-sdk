@@ -110,7 +110,7 @@ static atomic_flag s_running = ATOMIC_FLAG_INIT;
 #ifdef QUEUE_OWNED
 static const char *_Atomic s_why;              /* the last forget's, for the queue's log */
 #endif
-#ifdef FILES_LIVE
+#if !CONFIG_MUSE_WASM_APPS
 static atomic_bool s_files_busy;                /* a boot's wipe of the last run's files, until they're blank */
 #endif
 static atomic_bool s_forgot;                    /* an owner's forget this run: what their settings left in RAM goes at a restart */
@@ -637,7 +637,7 @@ void owner_data_sweep_at_restart(void)
     if (atomic_load(&s_forgot)) muse_restart_set_pre(sweep_at_restart);
 }
 
-#ifdef FILES_LIVE
+#if !CONFIG_MUSE_WASM_APPS
 bool owner_data_files_busy(void)
 {
     return atomic_load(&s_files_busy) || atomic_load(&s_files_closed);

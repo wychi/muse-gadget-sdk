@@ -97,6 +97,10 @@ typedef void (*lv_event_cb_t)(lv_event_t *e);
 #define LV_PCT(x) (x)
 #define lv_pct(x) (x)
 
+#define LV_PART_MAIN 0
+#define LV_PART_INDICATOR 1
+#define LV_PART_KNOB 2
+
 static inline lv_color_t lv_color_hex(uint32_t c) { return (lv_color_t)c; }
 static inline lv_color_t lv_color_black(void) { return 0; }
 static inline lv_color_t lv_color_white(void) { return 0xffffff; }
@@ -131,5 +135,33 @@ void lv_label_set_text(lv_obj_t *label, const char *text);
 void lv_label_set_long_mode(lv_obj_t *label, int mode);
 lv_event_code_t lv_event_get_code(lv_event_t *e);
 void *lv_event_get_user_data(lv_event_t *e);
+
+/* The Pomodoro page (1.3.6) rides the same harness: its arc, its
+ * placement calls, its session clock and its NVS basket. */
+lv_obj_t *lv_arc_create(lv_obj_t *parent);
+void lv_arc_set_bg_angles(lv_obj_t *obj, int start, int end);
+void lv_arc_set_rotation(lv_obj_t *obj, int rotation);
+void lv_arc_set_range(lv_obj_t *obj, int min, int max);
+void lv_arc_set_value(lv_obj_t *obj, int value);
+void lv_obj_remove_style(lv_obj_t *obj, void *style, lv_style_selector_t sel);
+void lv_obj_set_pos(lv_obj_t *obj, int x, int y);
+void lv_obj_set_style_arc_width(lv_obj_t *obj, int width, lv_style_selector_t sel);
+void lv_obj_set_style_arc_color(lv_obj_t *obj, lv_color_t color, lv_style_selector_t sel);
+void lv_obj_set_style_arc_rounded(lv_obj_t *obj, bool rounded, lv_style_selector_t sel);
+int64_t esp_timer_get_time(void);
+
+typedef void *nvs_handle_t;
+typedef enum { NVS_READONLY, NVS_READWRITE } nvs_open_mode_t;
+esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *out);
+esp_err_t nvs_get_i32(nvs_handle_t nvs, const char *key, int32_t *out);
+esp_err_t nvs_get_u16(nvs_handle_t nvs, const char *key, uint16_t *out);
+esp_err_t nvs_get_u8(nvs_handle_t nvs, const char *key, uint8_t *out);
+esp_err_t nvs_get_u32(nvs_handle_t nvs, const char *key, uint32_t *out);
+esp_err_t nvs_set_i32(nvs_handle_t nvs, const char *key, int32_t value);
+esp_err_t nvs_set_u16(nvs_handle_t nvs, const char *key, uint16_t value);
+esp_err_t nvs_set_u8(nvs_handle_t nvs, const char *key, uint8_t value);
+esp_err_t nvs_set_u32(nvs_handle_t nvs, const char *key, uint32_t value);
+esp_err_t nvs_commit(nvs_handle_t nvs);
+void nvs_close(nvs_handle_t nvs);
 
 #endif /* DADCHAT_PAGE_DEVICE_FAKES_H */

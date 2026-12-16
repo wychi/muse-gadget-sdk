@@ -1600,12 +1600,17 @@ static bool send_note_part(bool last)
  */
 static bool open_note(void)
 {
+    char head[MUSE_NOTE_HEAD_MAX];   /* names the node (muse_chat_priv.h) */
+    size_t head_len = muse_note_head(head, sizeof(head), muse_chat_node_id());
+    if (!head_len) {
+        return false;
+    }
     s_turn.chat_id = open_stream(K_CHAT, "POST", "/chat/stream", "application/json", nullptr, nullptr, false);
     if (!s_turn.chat_id) {
         return false;
     }
-    s_turn.body_sent = sizeof(MUSE_HATCH_NOTE_HEAD_VOICE) - 1;
-    if (!send_body(s_turn.chat_id, reinterpret_cast<const uint8_t *>(MUSE_HATCH_NOTE_HEAD_VOICE), sizeof(MUSE_HATCH_NOTE_HEAD_VOICE) - 1, false)) {
+    s_turn.body_sent = head_len;
+    if (!send_body(s_turn.chat_id, reinterpret_cast<const uint8_t *>(head), head_len, false)) {
         return false;
     }
     muse_hatch_wav_header(s_turn.note, MIC_RATE);

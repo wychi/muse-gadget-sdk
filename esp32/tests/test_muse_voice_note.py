@@ -56,11 +56,6 @@ def riff_header(rate):
 HEAD = (b'{"node_id":"gadget-0a1b2c","message":"","output_modality":"text","device":"mcu-wearable",'
         b'"items":[{"type":"file",'
         b'"mime_type":"audio/wav","filename":"voice_note.wav","data_base64":"')
-# The link session's envelope: same shape, but it asks for text replies
-# (and names its node, as muse_note_head() does).
-HEAD_TEXT = (b'{"node_id":"homelink-0a1b2c","message":"","output_modality":"text","device":"mcu-wearable",'
-             b'"items":[{"type":"file",'
-             b'"mime_type":"audio/wav","filename":"voice_note.wav","data_base64":"')
 TAIL = b'"}]}'
 
 
@@ -68,12 +63,11 @@ def pcm_bytes(n, seed):
     return random.Random(seed).randbytes(n)
 
 
-def expected_parts(wav_len, part_pcm, part_chars, head_len=None):
+def expected_parts(wav_len, part_pcm, part_chars):
     """Chunk lengths of a note request: the head, a full chunk per whole part,
     then the remainder's base64 and the tail."""
     full, rest = divmod(wav_len, part_pcm)
-    return [len(HEAD) if head_len is None else head_len] + \
-        [part_chars] * full + [(rest + 2) // 3 * 4 + len(TAIL)]
+    return [len(HEAD)] + [part_chars] * full + [(rest + 2) // 3 * 4 + len(TAIL)]
 
 
 def compile_c(out, sources):
@@ -90,16 +84,14 @@ def compile_c(out, sources):
 class NoteRequestAssertions:
     """Checks a captured request against a body built from CPython's base64."""
 
-    head = HEAD   # the session under test may override (the link session: HEAD_TEXT)
-
     def assert_request(self, run, pcm, part_pcm, part_chars):
         wav = riff_header(16000) + pcm
-        self.assertEqual(run['body'], self.head + base64.b64encode(wav) + TAIL)
-        self.assertEqual(run['parts'], expected_parts(len(wav), part_pcm, part_chars, len(self.head)))
+        self.assertEqual(run['body'], HEAD + base64.b64encode(wav) + TAIL)
+        self.assertEqual(run['parts'], expected_parts(len(wav), part_pcm, part_chars))
         self.assertEqual(run['ends'], [False] * (len(run['parts']) - 1) + [True])
         if run['body_sent'] is not None:
             self.assertEqual(run['body_sent'], len(run['body']))
-        at = len(self.head)
+        at = len(HEAD)
         for size in run['parts'][1:-1]:
             chunk = run['body'][at:at + size]
             self.assertEqual(len(chunk), part_chars)

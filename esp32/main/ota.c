@@ -228,7 +228,6 @@ bool ota_installed_by_vibe_mode(void) {
 
 #include "esp_system.h"
 #include "esp_heap_caps.h"
-#include "esp_https_ota.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_timer.h"

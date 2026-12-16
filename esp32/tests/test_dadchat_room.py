@@ -21,8 +21,12 @@ import os
 import shlex
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
+from host_sanitizers import sanitizer_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MUSE = ROOT / "components/muse"
@@ -39,7 +43,7 @@ class DadchatRoom(unittest.TestCase):
                    "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"}
             built = subprocess.run(
                 [*shlex.split(os.environ.get("CC", "cc")), "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g",
-                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                 *sanitizer_flags(),
                  "-I", str(MUSE),
                  str(ROOT / "tests/dadchat_room_harness.c"),
                  str(MUSE / "muse_dadchat_room_core.c"), "-o", str(binary)],
@@ -132,7 +136,7 @@ class DadchatRoom(unittest.TestCase):
         self.assertNotIn("muse_dadchat_page_build(s_tv, 3);", ui)  # 1.3.4's hardcoded columns
         self.assertNotIn("muse_dadchat_page_build(s_tv, 2);", ui)
         self.assertIn("muse_ui_pages(&pg);", ui)
-        self.assertIn("latest + (s_home ? 4 : 3)", ui)  # dots: latest + home's 4 / face path's 3
+        self.assertIn("latest + (s_home ? 5 : 4)", ui)  # dots: latest + home's 5 / face path's 4 (Pomodoro page added 1.3.6)
         self.assertIn("muse_dadchat_page_tick();", ui)
         self.assertIn("muse_dadchat_page_tile()", ui)
         page = (MUSE / "muse_dadchat_page.c").read_text()

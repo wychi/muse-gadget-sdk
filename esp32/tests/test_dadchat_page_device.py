@@ -32,6 +32,12 @@ every config this build can produce. On the 1.3.4 tree the test
 cannot even stage: muse_ui.c has no muse_ui_pages / build_pager /
 muse_ui_face_name seam to extract, which is the failure the
 regression exists to catch.
+
+1.3.6 extends the same harness to the Pomodoro page: registered
+unconditionally beside the chatroom page, at the column the layout
+says, on the device profile first of all. On a pre-1.3.6 tree the
+harness does not compile (no pg.pomodoro, no muse_pomodoro_page.h),
+which is that regression failing.
 """
 import os
 from pathlib import Path
@@ -43,12 +49,13 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
+from host_sanitizers import sanitizer_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MUSE = ROOT / 'components/muse'
 FAKE_HEADERS = [
     'esp_attr.h', 'esp_err.h', 'esp_heap_caps.h', 'esp_log.h', 'esp_system.h', 'esp_timer.h',
-    'esp_codec_dev.h', 'lvgl.h', 'driver/gpio.h',
+    'esp_codec_dev.h', 'lvgl.h', 'nvs.h', 'driver/gpio.h',
     'freertos/FreeRTOS.h', 'freertos/task.h', 'freertos/queue.h',
     'freertos/idf_additions.h', 'freertos/semphr.h',
 ]
@@ -154,12 +161,14 @@ class DadChatPageDevice(unittest.TestCase):
                        '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
                        '-Wno-unused-variable', '-Wno-unused-function',
                        '-ffunction-sections', '-fdata-sections', *LINK_GC,
-                       '-g', '-O1', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
+                       '-g', '-O1', *sanitizer_flags(),
                        *NO_PIE, '-DESP_PLATFORM=1',
                        '-include', str(ROOT / 'tests/host_compat.h'),
                        '-I', str(stage),
                        str(ROOT / 'tests/dadchat_page_device_harness.c'),
                        str(MUSE / 'muse_dadchat_page.c'),
+                       str(MUSE / 'muse_pomodoro_page.c'),
+                       str(MUSE / 'muse_pomodoro_core.c'),
                        str(MUSE / 'muse_dadchat_room.c'),
                        str(MUSE / 'muse_dadchat_room_core.c'),
                        '-lm', '-o', str(out)]
@@ -178,15 +187,16 @@ class DadChatPageDevice(unittest.TestCase):
 
     def test_device_profile_registers_the_chatroom_page(self):
         # The regression itself: on the s3 profile (no home) the pager
-        # has 4 pages - latest 0, face 1, chatroom 2, Settings 3 - and
-        # the face shows the kid's name.
+        # has 5 pages - latest 0, face 1, chatroom 2, Pomodoro 3,
+        # Settings 4 - and the face shows the kid's name.
         self.run_case('device')
 
     def test_home_profile_registers_the_chatroom_page(self):
-        # The same page, with the home present: latest 0, Status 1,
-        # face 2, chatroom 3, Settings 4.
+        # The same pages, with the home present: latest 0, Status 1,
+        # face 2, chatroom 3, Pomodoro 4, Settings 5.
         self.run_case('home')
 
     def test_device_profile_without_latest_reply(self):
-        # No latest-reply tile: face 0, chatroom 1, Settings 2.
+        # No latest-reply tile: face 0, chatroom 1, Pomodoro 2,
+        # Settings 3.
         self.run_case('device-nolatest')

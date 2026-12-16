@@ -28,6 +28,7 @@
 #include "mg_voice.h"
 #endif
 #include "muse_dadchat_page.h"   /* the chatroom page: registered on every profile (1.3.5) */
+#include "muse_pomodoro_page.h"   /* the Pomodoro page: likewise (1.3.6) */
 #if CONFIG_MUSE_LATEST_REPLY
 #include "muse_latest_reply.h"
 #endif
@@ -250,9 +251,9 @@ bool muse_ui_volume_swiping(void)
 static lv_obj_t *s_settings;
 static lv_obj_t *s_status;     /* the Status page, one swipe right of the home */
 /* Page dots, at most: the latest reply (CONFIG_MUSE_LATEST_REPLY), Status
- * (the v1.0 home), the face or home, the Dad Chat page, Settings; s_ndots
- * of them are made. */
-#define PAGE_DOTS 5
+ * (the v1.0 home), the face or home, the Dad Chat page, the Pomodoro
+ * page, Settings; s_ndots of them are made. */
+#define PAGE_DOTS 6
 static lv_obj_t *s_dots[PAGE_DOTS];
 static int s_ndots;
 /* The v1.0 home: the reference layout on every full-layout touch
@@ -1974,19 +1975,22 @@ static int s_shown_listen = -1;   /* 0 hidden, 1 on but paused, 2 listening */
 #endif
 
 /* The swipe pager's columns: Latest reply, Status (the v1.0 home
- * only), the face or home, the Dad Chat page, Settings. -1 when the
- * page does not exist. One function owns the layout, so the tile
- * registration and the dots can never disagree about it again.
+ * only), the face or home, the Dad Chat page, the Pomodoro page,
+ * Settings. -1 when the page does not exist. One function owns the
+ * layout, so the tile registration and the dots can never disagree
+ * about it again.
  * The Dad Chat page is registered on EVERY profile (1.3.5): 1.3.4
  * built it only inside `if (s_home)`, and s_home is false on the
  * s3 Wi-Fi profile, so the page never existed there and the pager
  * counted only three pages — while the host tests, where the home
- * exists, all passed. */
+ * exists, all passed. The Pomodoro page (1.3.6) follows the same
+ * rule for the same reason. */
 typedef struct {
     int latest;
     int status;
     int face;
     int dadchat;
+    int pomodoro;
     int settings;
     int ndots;
 } muse_ui_pages_t;
@@ -2002,8 +2006,9 @@ static void muse_ui_pages(muse_ui_pages_t *out)
     out->status = s_home ? (latest ? 1 : 0) : -1;
     out->face = s_home ? (latest ? 2 : 1) : (latest ? 1 : 0);
     out->dadchat = s_home ? (latest ? 3 : 2) : (latest ? 2 : 1);
-    out->settings = s_home ? (latest ? 4 : 3) : (latest ? 3 : 2);
-    out->ndots = latest + (s_home ? 4 : 3);
+    out->pomodoro = out->dadchat + 1;
+    out->settings = out->pomodoro + 1;
+    out->ndots = latest + (s_home ? 5 : 4);
 }
 
 /* The face name line for a paired gadget without the v1.0 home: the
@@ -2040,8 +2045,9 @@ static void muse_ui_face_name(char *out, size_t cap, dadchat_room_t self, const 
 }
 
 /* The swipe pager: Latest reply, Status (home only), the face or
- * home, the Dad Chat page, Settings. Extracted from build_screen
- * so the host tests can run it against the device profile. */
+ * home, the Dad Chat page, the Pomodoro page, Settings. Extracted
+ * from build_screen so the host tests can run it against the device
+ * profile. */
 static void build_pager(lv_obj_t *scr, lv_obj_t **face_out)
 {
     muse_ui_pages_t pg;
@@ -2073,6 +2079,9 @@ static void build_pager(lv_obj_t *scr, lv_obj_t **face_out)
      * itself hides only the kid's own room, and shows all five when
      * the kid is unknown (fail open). */
     muse_dadchat_page_build(s_tv, pg.dadchat);
+    /* Pomodoro (1.3.6): the homework timer page, likewise on every
+     * profile, between the chatroom and Settings. */
+    muse_pomodoro_page_build(s_tv, pg.pomodoro);
     if (s_status) {
         lv_obj_set_scrollbar_mode(s_status, LV_SCROLLBAR_MODE_OFF);
         lv_obj_set_style_bg_color(s_status, lv_color_black(), 0);
@@ -3243,7 +3252,16 @@ static void update_chrome(float now)
         bool locked = muse_passcode_ui_locked_face();   /* locked: no Status, Settings or menus */
         s_swipe_enabled = (!page || !subpage) && !muse_home_holding() && !call && !locked;
         update_tileview_swipe();   /* nor while the screen mic, a volume swipe or a toggled note holds it */
-        int dot = page ? s_ndots - 1 : active == muse_dadchat_page_tile() ? s_ndots - 2 : active == s_face ? s_ndots - 3 : active == s_status ? s_ndots - 4 : 0;
+        /* The lit dot is the active tile's column in the one layout
+         * (muse_ui_pages), never offset arithmetic from the end. */
+        muse_ui_pages_t pg;
+        muse_ui_pages(&pg);
+        int dot = page ? pg.settings
+                  : active == muse_pomodoro_page_tile() ? pg.pomodoro
+                  : active == muse_dadchat_page_tile() ? pg.dadchat
+                  : active == s_face ? pg.face
+                  : active == s_status ? pg.status
+                  : pg.latest >= 0 ? pg.latest : 0;
         bool bench = muse_home_bench_shown();   /* the "Bench" mark takes their place */
         int shown = dot * 2 + (page && subpage) + (locked ? 8 : 0) + (bench ? 16 : 0);
         if (shown != s_shown_page) {
@@ -3262,12 +3280,14 @@ static void update_chrome(float now)
             muse_status_tick();
         }
         /* The menu (and Status) close to the home after 30 s untouched;
-         * the latest reply is a page to read, not a menu: it stays. */
+         * the latest reply is a page to read, not a menu: it stays. A
+         * running Pomodoro stays too — the tomato is the point. */
         bool reading = false;
 #if CONFIG_MUSE_LATEST_REPLY
         reading = active == muse_latest_reply_tile();
 #endif
-        if (active != s_face && !reading && ui_inactive_ms() > MENU_IDLE_CLOSE_MS) {
+        bool growing = active == muse_pomodoro_page_tile() && muse_pomodoro_page_active();
+        if (active != s_face && !reading && !growing && ui_inactive_ms() > MENU_IDLE_CLOSE_MS) {
             muse_settings_ui_go_home();
             muse_ui_show_face();
         }
@@ -4186,6 +4206,7 @@ static void frame_tick_body(void)
     muse_latest_reply_tick();
 #endif
     muse_dadchat_page_tick();   /* the chatroom page: restyles on change, logs the gate values */
+    muse_pomodoro_page_tick();   /* the Pomodoro page: session clock, growth, basket */
     update_control_hints(muse_state_mode(NULL));
     if (s_snapshot) {
         s_snapshot = false;

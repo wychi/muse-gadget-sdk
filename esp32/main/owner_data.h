@@ -107,7 +107,7 @@ bool owner_data_sweep_early(void);
  * stayed, or NVS couldn't be read. */
 bool owner_data_forget_wifi_copies(void);
 
-#if (CONFIG_MUSE_AVATAR_SYNC || CONFIG_MUSE_PIXEL_AVATAR) && !CONFIG_MUSE_WASM_APPS
+#if !CONFIG_MUSE_WASM_APPS
 /* True while the avatar may not mount or read "files": from a forget until the next boot, and during a boot's
  * wipe until it is blank and unmarked. */
 bool owner_data_files_busy(void);

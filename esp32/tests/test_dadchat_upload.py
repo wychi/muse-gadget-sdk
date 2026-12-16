@@ -22,8 +22,12 @@ import os
 import shlex
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
+from host_sanitizers import sanitizer_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "main"
@@ -42,7 +46,7 @@ class DadchatUpload(unittest.TestCase):
                    "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"}
             built = subprocess.run(
                 [*shlex.split(os.environ.get("CC", "cc")), "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g",
-                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                 *sanitizer_flags(),
                  "-I", str(MAIN), "-I", str(MUSE),
                  str(ROOT / "tests/dadchat_upload_harness.c"),
                  str(MAIN / "dadchat_upload_core.c"),
